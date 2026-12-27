@@ -5,6 +5,12 @@
   --glass-bg: rgba(15, 15, 20, 0.75);
 }
 
+@property --idle-spin {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -368,6 +374,70 @@ body {
   z-index: 1;
 }
 
+/* Brown circle table enclosing all icons */
+#foreground-table {
+  position: absolute;
+  top: 90vh;
+  left: 50%;
+  width: 1040px;
+  height: 1040px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle,
+    #4a2610 0%,
+    #6b3e21 45%,
+    #8c5a35 68%,
+    #5c341c 82%,
+    #261207 100%
+  );
+  border-radius: 50%;
+  border: 10px solid #3a1e0f;
+  box-shadow:
+    0 0 80px rgba(0, 0, 0, 0.95),
+    inset 0 0 90px rgba(0, 0, 0, 0.85);
+  z-index: 3;
+  pointer-events: none;
+}
+
+/* Inner brown/roulette rings around the icons */
+#foreground-table::before {
+  content: '';
+  position: absolute;
+  inset: 36px;
+  border-radius: 50%;
+  border: 4px dashed rgba(245, 197, 66, 0.35);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7);
+  animation: tableRingSpin 40s linear infinite;
+}
+
+#foreground-table::after {
+  content: '';
+  position: absolute;
+  inset: 90px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.08);
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(255, 200, 120, 0.12) 45deg,
+    transparent 90deg,
+    rgba(255, 200, 120, 0.08) 180deg,
+    transparent 270deg
+  );
+  animation: tableSheenSpin 18s linear infinite;
+}
+
+@keyframes tableRingSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes tableSheenSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(-360deg); }
+}
+
+/* Carousel center & orbit spin */
 #carousel {
   position: absolute;
   top: 90vh;
@@ -375,47 +445,44 @@ body {
   width: 0;
   height: 0;
   z-index: 5;
-  transform-origin: center center;
+  transform-origin: 0 0;
+  animation: idleOrbit 26s linear infinite;
+}
+
+@keyframes idleOrbit {
+  from { --idle-spin: 0; }
+  to { --idle-spin: 360; }
 }
 
 #avatar-ring {
   position: relative;
   width: 0;
   height: 0;
-  animation: spinTable 24s linear infinite;
 }
 
-@keyframes spinTable {
-  from { rotate: 0deg; }
-  to { rotate: 360deg; }
-}
-
-@keyframes counterSpinTable {
-  from { rotate: 0deg; }
-  to { rotate: -360deg; }
-}
-
-/* LAYER 1: Position on the Circle */
+/* LAYER 1: Position on the circle (orbits around table) */
 .avatar-node {
   position: absolute;
   top: 0;
   left: 0;
-  transform-origin: center center;
+  transform-origin: 0 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  transform: rotate(calc(var(--angle) * 1deg)) translateY(-450px);
+  transform:
+    rotate(calc((var(--angle, 0) + var(--idle-spin, 0)) * 1deg))
+    translateY(-450px)
+    translate(-50%, -50%);
 }
 
-/* LAYER 2: Forces the Avatar to stay perfectly straight + counter-spins */
+/* LAYER 2: Counter-rotates by exact same angle so icons stay perfectly straight */
 .card-rotate {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   transform-origin: center center;
-  transform: rotate(calc(var(--angle) * -1deg));
-  animation: counterSpinTable 24s linear infinite;
+  transform: rotate(calc((var(--angle, 0) + var(--idle-spin, 0)) * -1deg));
 }
 
 /* LAYER 3: Handles the pulling animation without messing up rotation */
@@ -455,43 +522,6 @@ body {
 .avatar-node.eliminated {
   opacity: 0.1;
   filter: grayscale(1);
-}
-
-/* MASSIVE BROWN TABLE */
-#foreground-table {
-  position: absolute;
-  bottom: -5%;
-  left: -10%;
-  width: 120%;
-  height: 40%;
-  background: radial-gradient(ellipse at top, #8c5a35 0%, #5c341c 40%, #261207 100%);
-  border-radius: 50% 50% 0 0;
-  box-shadow: 0 -20px 80px rgba(0, 0, 0, 0.9);
-  z-index: 10;
-  border-top: 6px solid #3a1e0f;
-}
-
-/* Rotating surface sheen on the table */
-#foreground-table::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg,
-    rgba(255, 200, 120, 0.14) 40deg,
-    transparent 80deg,
-    rgba(255, 200, 120, 0.08) 180deg,
-    transparent 260deg
-  );
-  animation: tableSheenSpin 14s linear infinite;
-  pointer-events: none;
-}
-
-@keyframes tableSheenSpin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
 }
 
 /* =========================================
