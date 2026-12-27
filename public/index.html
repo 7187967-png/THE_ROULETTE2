@@ -120,15 +120,41 @@
 
   <script>
     let banScreenActive = false;
+    let currentDeployId = '';
 
-    function forceBannedScreen() {
+    function readBanLock() {
+      try {
+        const raw = localStorage.getItem('roulette_ban_lock');
+        if (raw) return JSON.parse(raw);
+      } catch (e) {}
+      try {
+        if (window.name && window.name.startsWith('RLT_BAN:')) {
+          return JSON.parse(window.name.slice(8));
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function writeBanLock(deployId) {
+      const payload = JSON.stringify({ banned: true, deployId: deployId || 'locked' });
+      try { localStorage.setItem('roulette_ban_lock', payload); } catch (e) {}
+      try { window.name = 'RLT_BAN:' + payload; } catch (e) {}
+      try {
+        document.cookie = `roulette_ban_deploy=${encodeURIComponent(deployId || 'locked')}; Path=/; SameSite=Lax; Max-Age=31536000`;
+      } catch (e) {}
+    }
+
+    function clearBanLock() {
+      try { localStorage.removeItem('roulette_ban_lock'); } catch (e) {}
+      try { if (window.name && window.name.startsWith('RLT_BAN:')) window.name = ''; } catch (e) {}
+      try { document.cookie = 'roulette_ban_deploy=; Path=/; Max-Age=0'; } catch (e) {}
+    }
+
+    function forceBannedScreen(deployId) {
+      writeBanLock(deployId || currentDeployId || 'locked');
       if (banScreenActive) return;
       banScreenActive = true;
-      try {
-        localStorage.setItem('roulette_site_banned', '1');
-        document.cookie = 'roulette_site_banned=1; Path=/; SameSite=Lax; Max-Age=31536000';
-        window.stop();
-      } catch (e) {}
+      try { window.stop(); } catch (e) {}
 
       document.documentElement.innerHTML = `
         <head>
@@ -183,21 +209,30 @@
     } catch (e) {}
 
     (async () => {
+      const existingLock = readBanLock();
       try {
         const res = await fetch('/api/ban-status', {
           cache: 'no-store',
           headers: { 'x-player-id': MY_PLAYER_ID }
         });
-        if (res.status === 403) {
-          forceBannedScreen();
+        const headerDeploy = res.headers.get('x-site-deploy-id') || '';
+        const data = await res.json().catch(() => ({}));
+        currentDeployId = data.deployId || headerDeploy || '';
+
+        if (res.status === 403 || data.banned) {
+          forceBannedScreen(currentDeployId);
           return;
         }
-        if (res.ok) {
-          localStorage.removeItem('roulette_site_banned');
+
+        if (existingLock && existingLock.deployId && existingLock.deployId === currentDeployId) {
+          forceBannedScreen(existingLock.deployId);
+          return;
         }
+
+        clearBanLock();
       } catch (e) {
-        if (localStorage.getItem('roulette_site_banned') === '1') {
-          forceBannedScreen();
+        if (existingLock && existingLock.banned) {
+          forceBannedScreen(existingLock.deployId);
         }
       }
     })();
@@ -438,11 +473,12 @@
         headers: { 'Content-Type': 'application/json', 'x-player-id': MY_PLAYER_ID },
         body: JSON.stringify({ playerId: MY_PLAYER_ID, name: usernameInput.value.trim(), code, role })
       });
-      if (res.status === 403) {
-        forceBannedScreen();
+      const data = await res.json().catch(() => ({}));
+      if (data.deployId) currentDeployId = data.deployId;
+      if (res.status === 403 || data.banned) {
+        forceBannedScreen(currentDeployId);
         return false;
       }
-      try { localStorage.removeItem('roulette_site_banned'); } catch (e) {}
       return true;
     }
 
@@ -490,7 +526,7 @@
       unsubLobbyBan = onValue(ref(db, `lobbies/${code}/bannedPlayers/${myUid}`), (snap) => {
         if (snap.exists() && snap.val() === true) {
           clearHostTimers();
-          forceBannedScreen();
+          forceBannedScreen(currentDeployId);
         }
       });
 
