@@ -296,6 +296,9 @@
     let isHost = false;
     let currentSpinDeg = 0;
     let lastSpinTarget = null;
+    let lastGameSignature = '';
+    let lastRenderedVictim = null;
+    let isSendingChat = false;
     let unsubLobby = null;
     let unsubChat = null;
     let hostTimers = [];
@@ -323,6 +326,22 @@
       document.documentElement.style.setProperty('--spin-deg', `${deg}deg`);
       carousel.classList.toggle('instant', instant);
       tableEl.classList.toggle('instant', instant);
+    }
+
+    function buildGameSignature(data, playerList) {
+      const g = data.game || {};
+      const roster = playerList
+        .map(p => `${p.id}:${p.alive ? 1 : 0}:${p.name}`)
+        .join('|');
+      const active = (g.activePlayers || []).join(',');
+      return [
+        data.status || '',
+        g.currentTurn || '',
+        g.eliminated || '',
+        g.winner || '',
+        active,
+        roster
+      ].join('::');
     }
 
     async function registerAndCheckBan(code, role) {
@@ -463,6 +482,8 @@
           takenStage.classList.remove('active');
           takenStage.innerHTML = '';
           lastSpinTarget = null;
+          lastGameSignature = '';
+          lastRenderedVictim = null;
           setSpinAngle(0, true);
         }
       });
@@ -501,15 +522,30 @@
       alert('Player banned (ID + IP hash).');
     };
 
-    chatSendBtn.addEventListener('click', async () => {
+    async function sendChatMessage() {
+      if (isSendingChat) return;
       const text = chatInput.value.trim();
       if (!text || !currentLobbyCode) return;
-      await push(ref(db, `lobbies/${currentLobbyCode}/chat`), {
-        sender: usernameInput.value.trim(),
-        text,
-        timestamp: Date.now()
-      });
+
+      isSendingChat = true;
       chatInput.value = '';
+      try {
+        await push(ref(db, `lobbies/${currentLobbyCode}/chat`), {
+          sender: usernameInput.value.trim() || 'Player',
+          text,
+          timestamp: Date.now()
+        });
+      } finally {
+        isSendingChat = false;
+      }
+    }
+
+    chatSendBtn.addEventListener('click', sendChatMessage);
+    chatInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        sendChatMessage();
+      }
     });
 
     startGameBtn.addEventListener('click', async () => {
@@ -586,27 +622,33 @@
     function updateGameUI(data, playerList) {
       const game = data.game || {};
       const totalPlayers = playerList.length;
+      const signature = buildGameSignature(data, playerList);
 
-      avatarRing.innerHTML = playerList.map((p, index) => {
-        const angle = (index / totalPlayers) * 360;
-        const isTurn = (p.id === game.currentTurn);
-        const isDead = !p.alive;
-        const isBeingTaken = (p.id === game.eliminated);
+      if (signature !== lastGameSignature) {
+        lastGameSignature = signature;
 
-        return `
-          <div class="avatar-node ${isTurn ? 'active' : ''} ${isDead ? 'eliminated' : ''} ${isBeingTaken ? 'being-taken' : ''}"
-               style="--angle: ${angle};">
-            <div class="card-rotate">
-              <div class="card-anim">
-                <img class="avatar-image" src="${escapeHtml(p.avatar)}" alt="${escapeHtml(p.name)}" />
-                <span>${escapeHtml(p.name)}${p.isBot ? ' 🤖' : ''}</span>
+        avatarRing.innerHTML = playerList.map((p, index) => {
+          const angle = (index / totalPlayers) * 360;
+          const isTurn = (p.id === game.currentTurn);
+          const isDead = !p.alive;
+          const isBeingTaken = (p.id === game.eliminated);
+
+          return `
+            <div class="avatar-node ${isTurn ? 'active' : ''} ${isDead ? 'eliminated' : ''} ${isBeingTaken ? 'being-taken' : ''}"
+                 style="--angle: ${angle};">
+              <div class="card-rotate">
+                <div class="card-anim">
+                  <img class="avatar-image" src="${escapeHtml(p.avatar)}" alt="${escapeHtml(p.name)}" />
+                  <span>${escapeHtml(p.name)}${p.isBot ? ' 🤖' : ''}</span>
+                </div>
               </div>
             </div>
-          </div>
-        `;
-      }).join('');
+          `;
+        }).join('');
+      }
 
       if (game.currentTurn) {
+        lastRenderedVictim = null;
         const targetIndex = playerList.findIndex(p => p.id === game.currentTurn);
         const targetAngle = targetIndex >= 0 ? (targetIndex / totalPlayers) * 360 : 0;
         const spinKey = `${game.currentTurn}-${totalPlayers}`;
@@ -626,23 +668,27 @@
         setSpinAngle(currentSpinDeg, true);
         cinematicScene.classList.add('is-taking');
 
-        const victim = playerList.find(p => p.id === game.eliminated);
-        if (victim) {
-          takenStage.innerHTML = `
-            <div class="taken-card">
-              <img class="monster" src="${MONSTER_IMAGE_URL}" alt="Monster"
-                   onerror="this.onerror=null;this.src='${MONSTER_FALLBACK_SVG}';" />
-              <img class="avatar-image" src="${escapeHtml(victim.avatar)}" alt="${escapeHtml(victim.name)}" />
-              <span>${escapeHtml(victim.name)}${victim.isBot ? ' 🤖' : ''}</span>
-              <span class="taken-badge">TAKEN</span>
-            </div>
-          `;
-          takenStage.classList.add('active');
+        if (lastRenderedVictim !== game.eliminated) {
+          lastRenderedVictim = game.eliminated;
+          const victim = playerList.find(p => p.id === game.eliminated);
+          if (victim) {
+            takenStage.innerHTML = `
+              <div class="taken-card">
+                <img class="monster" src="${MONSTER_IMAGE_URL}" alt="Monster"
+                     onerror="this.onerror=null;this.src='${MONSTER_FALLBACK_SVG}';" />
+                <img class="avatar-image" src="${escapeHtml(victim.avatar)}" alt="${escapeHtml(victim.name)}" />
+                <span>${escapeHtml(victim.name)}${victim.isBot ? ' 🤖' : ''}</span>
+                <span class="taken-badge">TAKEN</span>
+              </div>
+            `;
+            takenStage.classList.add('active');
+          }
         }
 
         turnIndicator.textContent = 'TAKEN INTO THE DARKNESS!';
         turnIndicator.style.color = '#ff1a1a';
       } else {
+        lastRenderedVictim = null;
         setSpinAngle(currentSpinDeg, true);
         cinematicScene.classList.remove('is-taking');
         takenStage.classList.remove('active');
@@ -662,6 +708,8 @@
       if (!isHost) return alert("Only host can restart.");
       clearHostTimers();
       cinematicScene.classList.remove('is-taking');
+      lastGameSignature = '';
+      lastRenderedVictim = null;
       await update(currentLobbyRef, { status: 'waiting', game: null });
       const snapshot = await get(ref(db, `lobbies/${currentLobbyCode}/players`));
       if (snapshot.exists()) {
