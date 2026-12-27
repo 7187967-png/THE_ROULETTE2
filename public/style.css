@@ -23,6 +23,7 @@ body {
 .screen {
   display: none;
   min-height: 100vh;
+  width: 100%;
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -49,6 +50,7 @@ body {
   flex-direction: column;
   align-items: center;
   border-top: 4px solid var(--primary);
+  margin: 20px 0;
 }
 
 .game-title {
@@ -226,6 +228,7 @@ body {
   max-width: 850px;
   text-align: center;
   border-top: 4px solid var(--primary);
+  margin: 20px 0;
 }
 
 .lobby-title {
@@ -322,9 +325,12 @@ body {
 }
 
 /* =========================================
-   THE CAROUSEL SCENE
+   THE CAROUSEL SCENE (Fixed height)
    ========================================= */
 #game-screen {
+  height: 100vh;
+  min-height: 100vh;
+  max-height: 100vh;
   overflow: hidden;
   position: relative;
   background: #000;
@@ -347,7 +353,7 @@ body {
 
 #cinematic-scene {
   width: 100%;
-  height: 100%;
+  height: 100vh;
   position: relative;
   overflow: hidden;
 }
@@ -365,7 +371,6 @@ body {
 #carousel {
   position: absolute;
   top: 90vh;
-  /* Center pushed down to create a gentle top arc */
   left: 50%;
   width: 0;
   height: 0;
@@ -377,6 +382,17 @@ body {
   position: relative;
   width: 0;
   height: 0;
+  animation: spinTable 24s linear infinite;
+}
+
+@keyframes spinTable {
+  from { rotate: 0deg; }
+  to { rotate: 360deg; }
+}
+
+@keyframes counterSpinTable {
+  from { rotate: 0deg; }
+  to { rotate: -360deg; }
 }
 
 /* LAYER 1: Position on the Circle */
@@ -391,13 +407,15 @@ body {
   transform: rotate(calc(var(--angle) * 1deg)) translateY(-450px);
 }
 
-/* LAYER 2: Forces the Avatar to stay perfectly straight */
+/* LAYER 2: Forces the Avatar to stay perfectly straight + counter-spins */
 .card-rotate {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   transform-origin: center center;
+  transform: rotate(calc(var(--angle) * -1deg));
+  animation: counterSpinTable 24s linear infinite;
 }
 
 /* LAYER 3: Handles the pulling animation without messing up rotation */
@@ -439,7 +457,7 @@ body {
   filter: grayscale(1);
 }
 
-/* SMALLER MASSIVE BROWN TABLE */
+/* MASSIVE BROWN TABLE */
 #foreground-table {
   position: absolute;
   bottom: -5%;
@@ -451,6 +469,29 @@ body {
   box-shadow: 0 -20px 80px rgba(0, 0, 0, 0.9);
   z-index: 10;
   border-top: 6px solid #3a1e0f;
+}
+
+/* Rotating surface sheen on the table */
+#foreground-table::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg,
+    rgba(255, 200, 120, 0.14) 40deg,
+    transparent 80deg,
+    rgba(255, 200, 120, 0.08) 180deg,
+    transparent 260deg
+  );
+  animation: tableSheenSpin 14s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes tableSheenSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 /* =========================================
