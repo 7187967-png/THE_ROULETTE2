@@ -38,6 +38,19 @@
       <input type="text" id="join-code-input" placeholder="ENTER CODE" maxlength="4" class="code-input" />
       <button id="join-btn" class="btn btn-join" disabled>Join Lobby</button>
       <button id="host-btn" class="btn btn-host" disabled>Host New Lobby</button>
+
+      <!-- Browser-gated owner Unban Panel -->
+      <button type="button" id="toggle-unban-btn" class="mini-btn" style="margin-top:14px; display:none;">Unban Panel</button>
+      <div id="unban-panel" class="unban-panel" style="display:none;">
+        <div class="unban-header">
+          <strong>Banned Users</strong>
+          <div class="unban-header-actions">
+            <button type="button" id="refresh-bans-btn" class="mini-btn">Refresh</button>
+            <button type="button" id="lock-bans-btn" class="mini-btn">Lock</button>
+          </div>
+        </div>
+        <div id="unban-list" class="unban-list"></div>
+      </div>
     </div>
   </div>
 
@@ -82,14 +95,8 @@
 
     <div id="cinematic-scene">
       <div id="void-background"></div>
-
-      <div id="carousel">
-        <div id="avatar-ring"></div>
-      </div>
-
+      <div id="carousel"><div id="avatar-ring"></div></div>
       <div id="foreground-table"></div>
-
-      <!-- Taken player floats ABOVE the brown table and HUD, always straight -->
       <div id="taken-stage"></div>
     </div>
 
@@ -142,6 +149,9 @@
 
     const MY_PLAYER_ID = getOrCreatePlayerId();
     myPlayerIdEl.textContent = MY_PLAYER_ID;
+    try {
+      document.cookie = `roulette_player_id=${encodeURIComponent(MY_PLAYER_ID)}; Path=/; SameSite=Lax; Max-Age=31536000`;
+    } catch (e) {}
 
     copyIdBtn.addEventListener('click', () => {
       navigator.clipboard?.writeText(MY_PLAYER_ID).catch(() => {});
@@ -150,7 +160,6 @@
     });
 
     let myAvatarBase64 = '';
-
     function checkButtons() {
       const ready = Boolean(myAvatarBase64 && usernameInput.value.trim());
       joinBtn.disabled = !ready;
@@ -238,23 +247,12 @@
 
     const MAX_LOBBY_PLAYERS = 20;
     const MAX_CHAT_MESSAGES = 80;
+    const OWNER_FLAG_KEY = 'roulette_owner_panel';
+    const OWNER_SECRET_KEY = 'roulette_admin_secret';
     const MONSTER_IMAGE_URL = "https://i.postimg.cc/LXhF1N5W/Stein.png";
     const MONSTER_FALLBACK_SVG =
       "data:image/svg+xml;utf8," +
-      encodeURIComponent(`
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180">
-          <defs>
-            <radialGradient id="g" cx="50%" cy="50%" r="55%">
-              <stop offset="0%" stop-color="#ff1a1a" stop-opacity="0.75"/>
-              <stop offset="100%" stop-color="#050505" stop-opacity="0"/>
-            </radialGradient>
-          </defs>
-          <circle cx="90" cy="90" r="84" fill="url(#g)"/>
-          <path d="M25 92 Q70 42 135 66 L162 56 L144 88 L166 112 L134 114 Q86 142 25 92 Z" fill="#09090b" stroke="#ff1a1a" stroke-width="4"/>
-          <circle cx="114" cy="82" r="7" fill="#ff1a1a"/>
-          <circle cx="132" cy="94" r="5" fill="#f5c542"/>
-        </svg>
-      `);
+      encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 180"><circle cx="90" cy="90" r="84" fill="#300"/><path d="M25 92 Q70 42 135 66 L162 56 L144 88 L166 112 L134 114 Q86 142 25 92 Z" fill="#09090b" stroke="#ff1a1a" stroke-width="4"/></svg>`);
 
     const firebaseConfig = {
       apiKey: "AIzaSyAhpEonUevmgZnV1Dq-c_JqAq80gH3sDcg",
@@ -288,6 +286,12 @@
     const chatInput = document.getElementById('chat-input');
     const chatSendBtn = document.getElementById('chat-send-btn');
 
+    const toggleUnbanBtn = document.getElementById('toggle-unban-btn');
+    const unbanPanel = document.getElementById('unban-panel');
+    const refreshBansBtn = document.getElementById('refresh-bans-btn');
+    const lockBansBtn = document.getElementById('lock-bans-btn');
+    const unbanList = document.getElementById('unban-list');
+
     const cinematicScene = document.getElementById('cinematic-scene');
     const carousel = document.getElementById('carousel');
     const tableEl = document.getElementById('foreground-table');
@@ -304,44 +308,35 @@
     let lastRenderedVictim = null;
     let lastAwardedMatchKey = null;
     let isSendingChat = false;
+    let adminSecret = '';
     let unsubLobby = null;
     let unsubChat = null;
     let unsubWins = null;
     let hostTimers = [];
     const lobbyPlayerIds = new Map();
+    const lobbyPlayerNames = new Map();
     const playerWinsMap = new Map();
 
     function escapeHtml(value) {
       return String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     signInAnonymously(auth).catch(console.error);
     onAuthStateChanged(auth, (user) => {
       if (user) {
         myUid = user.uid;
-        ensureWinRecord(myUid);
+        runTransaction(ref(db, `wins/${myUid}`), (c) => (typeof c === 'number' ? c : 0)).catch(() => {});
       }
     });
 
-    async function ensureWinRecord(uid) {
-      if (!uid) return;
-      await runTransaction(ref(db, `wins/${uid}`), (current) => (typeof current === 'number' ? current : 0)).catch(() => {});
-    }
-
     async function incrementPermanentWin(winnerUid) {
       if (!winnerUid || winnerUid.startsWith('bot_')) return;
-      await runTransaction(ref(db, `wins/${winnerUid}`), (current) => (typeof current === 'number' ? current + 1 : 1)).catch(() => {});
+      await runTransaction(ref(db, `wins/${winnerUid}`), (c) => (typeof c === 'number' ? c + 1 : 1)).catch(() => {});
     }
 
-    function clearHostTimers() {
-      hostTimers.forEach(clearTimeout);
-      hostTimers = [];
-    }
+    function clearHostTimers() { hostTimers.forEach(clearTimeout); hostTimers = []; }
 
     function setSpinAngle(deg, instant = false) {
       currentSpinDeg = deg;
@@ -352,18 +347,8 @@
 
     function buildGameSignature(data, playerList) {
       const g = data.game || {};
-      const roster = playerList
-        .map(p => `${p.id}:${p.alive ? 1 : 0}:${p.name}`)
-        .join('|');
-      const active = (g.activePlayers || []).join(',');
-      return [
-        data.status || '',
-        g.currentTurn || '',
-        g.eliminated || '',
-        g.winner || '',
-        active,
-        roster
-      ].join('::');
+      const roster = playerList.map(p => `${p.id}:${p.alive ? 1 : 0}:${p.name}`).join('|');
+      return [data.status || '', g.currentTurn || '', g.eliminated || '', g.winner || '', (g.activePlayers || []).join(','), roster].join('::');
     }
 
     function renderLobbyPlayers(playerList) {
@@ -372,15 +357,11 @@
         const winLabel = p.isBot ? '🤖 BOT' : `🏆 ${wins} ${wins === 1 ? 'Win' : 'Wins'}`;
         return `
           <div class="player-card">
-            ${isHost && p.id !== myUid ? `<button class="kick-btn" title="Kick" onclick="kickPlayer('${escapeHtml(p.id)}')">✕</button>` : ''}
+            ${isHost && p.id !== myUid ? `<button class="kick-btn" onclick="kickPlayer('${escapeHtml(p.id)}')">✕</button>` : ''}
             <img src="${escapeHtml(p.avatar)}" alt="${escapeHtml(p.name)}" />
             <span class="player-name">${escapeHtml(p.name)}</span>
             <span class="win-badge">${winLabel}</span>
-            ${isHost && !p.isBot && p.id !== myUid ? `
-              <div class="player-actions">
-                <button class="ban-btn" onclick="banPlayer('${escapeHtml(p.id)}')">BAN ID + IP</button>
-              </div>
-            ` : ''}
+            ${isHost && !p.isBot && p.id !== myUid ? `<div class="player-actions"><button class="ban-btn" onclick="banPlayer('${escapeHtml(p.id)}')">BAN ID + IP</button></div>` : ''}
           </div>
         `;
       }).join('');
@@ -389,13 +370,8 @@
     async function registerAndCheckBan(code, role) {
       const res = await fetch('/api/session/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          playerId: MY_PLAYER_ID,
-          name: usernameInput.value.trim(),
-          code,
-          role
-        })
+        headers: { 'Content-Type': 'application/json', 'x-player-id': MY_PLAYER_ID },
+        body: JSON.stringify({ playerId: MY_PLAYER_ID, name: usernameInput.value.trim(), code, role })
       });
       if (res.status === 403) {
         const body = await res.json().catch(() => ({}));
@@ -408,31 +384,13 @@
     hostBtn.addEventListener('click', async () => {
       if (!myAvatarBase64 || !usernameInput.value.trim()) return alert("Need name and avatar!");
       const code = generateRoomCode();
-      const allowed = await registerAndCheckBan(code, 'host');
-      if (!allowed) return;
-
+      if (!(await registerAndCheckBan(code, 'host'))) return;
       await set(ref(db, 'lobbies/' + code), {
         host: myUid,
         status: 'waiting',
-        players: {
-          [myUid]: {
-            playerId: MY_PLAYER_ID,
-            name: usernameInput.value.trim(),
-            avatar: myAvatarBase64,
-            isBot: false,
-            alive: true
-          }
-        }
+        players: { [myUid]: { playerId: MY_PLAYER_ID, name: usernameInput.value.trim(), avatar: myAvatarBase64, isBot: false, alive: true } }
       });
-
-      await push(ref(db, `lobbyLogs/${code}`), {
-        uid: myUid,
-        playerId: MY_PLAYER_ID,
-        name: usernameInput.value.trim(),
-        role: 'host',
-        joinedAt: serverTimestamp()
-      }).catch(() => {});
-
+      await push(ref(db, `lobbyLogs/${code}`), { uid: myUid, playerId: MY_PLAYER_ID, name: usernameInput.value.trim(), role: 'host', joinedAt: serverTimestamp() }).catch(() => {});
       enterLobby(code);
     });
 
@@ -440,34 +398,13 @@
       if (!myAvatarBase64 || !usernameInput.value.trim()) return alert("Need name and avatar!");
       const code = joinCodeInput.value.trim().toUpperCase();
       if (code.length !== 4) return alert("Invalid code.");
-
-      const allowed = await registerAndCheckBan(code, 'guest');
-      if (!allowed) return;
-
+      if (!(await registerAndCheckBan(code, 'guest'))) return;
       const snapshot = await get(ref(db, 'lobbies/' + code));
       if (!snapshot.exists()) return alert("Lobby not found!");
-      const lobby = snapshot.val();
-      const playersObj = lobby.players || {};
-      if (Object.keys(playersObj).length >= MAX_LOBBY_PLAYERS) {
-        return alert(`Lobby is full (max ${MAX_LOBBY_PLAYERS})!`);
-      }
-
-      await update(ref(db, `lobbies/${code}/players/${myUid}`), {
-        playerId: MY_PLAYER_ID,
-        name: usernameInput.value.trim(),
-        avatar: myAvatarBase64,
-        isBot: false,
-        alive: true
-      });
-
-      await push(ref(db, `lobbyLogs/${code}`), {
-        uid: myUid,
-        playerId: MY_PLAYER_ID,
-        name: usernameInput.value.trim(),
-        role: 'guest',
-        joinedAt: serverTimestamp()
-      }).catch(() => {});
-
+      const playersObj = snapshot.val().players || {};
+      if (Object.keys(playersObj).length >= MAX_LOBBY_PLAYERS) return alert(`Lobby is full (max ${MAX_LOBBY_PLAYERS})!`);
+      await update(ref(db, `lobbies/${code}/players/${myUid}`), { playerId: MY_PLAYER_ID, name: usernameInput.value.trim(), avatar: myAvatarBase64, isBot: false, alive: true });
+      await push(ref(db, `lobbyLogs/${code}`), { uid: myUid, playerId: MY_PLAYER_ID, name: usernameInput.value.trim(), role: 'guest', joinedAt: serverTimestamp() }).catch(() => {});
       enterLobby(code);
     });
 
@@ -489,32 +426,26 @@
       unsubWins = onValue(ref(db, 'wins'), (snapshot) => {
         const winsObj = snapshot.val() || {};
         playerWinsMap.clear();
-        Object.entries(winsObj).forEach(([uid, count]) => {
-          playerWinsMap.set(uid, typeof count === 'number' ? count : 0);
-        });
+        Object.entries(winsObj).forEach(([uid, count]) => playerWinsMap.set(uid, typeof count === 'number' ? count : 0));
         if (latestPlayerList.length) renderLobbyPlayers(latestPlayerList);
       });
 
       unsubLobby = onValue(currentLobbyRef, (snapshot) => {
         const data = snapshot.val();
-        if (!data) {
-          clearHostTimers();
-          window.location.reload();
-          return;
-        }
-
+        if (!data) { clearHostTimers(); window.location.reload(); return; }
         const players = data.players || {};
         const playerList = Object.keys(players).map(id => ({ id, ...players[id] }));
         latestPlayerList = playerList;
         isHost = (data.host === myUid);
 
         lobbyPlayerIds.clear();
+        lobbyPlayerNames.clear();
         playerList.forEach(p => {
           if (p.playerId) lobbyPlayerIds.set(p.id, p.playerId);
+          lobbyPlayerNames.set(p.id, p.name || 'Player');
         });
 
         renderLobbyPlayers(playerList);
-
         hostControls.style.display = isHost ? 'flex' : 'none';
         guestWaiting.style.display = isHost ? 'none' : 'block';
 
@@ -539,14 +470,9 @@
 
       unsubChat = onValue(ref(db, `lobbies/${code}/chat`), (snapshot) => {
         const msgs = snapshot.val();
-        if (!msgs) {
-          chatMessages.innerHTML = '';
-          return;
-        }
+        if (!msgs) { chatMessages.innerHTML = ''; return; }
         const recent = Object.values(msgs).slice(-MAX_CHAT_MESSAGES);
-        chatMessages.innerHTML = recent
-          .map(m => `<p><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</p>`)
-          .join('');
+        chatMessages.innerHTML = recent.map(m => `<p><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</p>`).join('');
         chatMessages.scrollTop = chatMessages.scrollHeight;
       });
     }
@@ -559,91 +485,129 @@
     window.banPlayer = async (playerId) => {
       if (!isHost || playerId === myUid) return;
       const targetPlayerId = lobbyPlayerIds.get(playerId) || '';
-      const secret = prompt('Enter ADMIN_BAN_SECRET to ban ID + IP hash:');
+      const targetName = lobbyPlayerNames.get(playerId) || 'Player';
+      const secret = adminSecret || localStorage.getItem(OWNER_SECRET_KEY) || prompt('Enter ADMIN_BAN_SECRET:');
       if (!secret) return;
       const res = await fetch('/api/ban', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-secret': secret
-        },
-        body: JSON.stringify({ playerId: targetPlayerId })
+        headers: { 'Content-Type': 'application/json', 'x-admin-secret': secret, 'x-player-id': MY_PLAYER_ID },
+        body: JSON.stringify({ playerId: targetPlayerId, name: targetName })
       });
-      if (!res.ok) return alert('Ban failed (check secret).');
+      if (!res.ok) return alert('Ban failed.');
       await remove(ref(db, `lobbies/${currentLobbyCode}/players/${playerId}`));
-      alert('Player banned (ID + IP hash).');
+      alert('Banned from site (ID + IP hash).');
+      if (localStorage.getItem(OWNER_FLAG_KEY) === '1') loadBanPanel(false);
     };
+
+    async function loadBanPanel(forcePrompt = false) {
+      if (forcePrompt || !adminSecret) {
+        const entered = prompt('Enter ADMIN_BAN_SECRET:');
+        if (!entered) return;
+        adminSecret = entered.trim();
+      }
+      const res = await fetch('/api/bans', {
+        headers: { 'x-admin-secret': adminSecret, 'x-player-id': MY_PLAYER_ID }
+      });
+      if (res.status === 401 || res.status === 403) {
+        adminSecret = '';
+        localStorage.removeItem(OWNER_SECRET_KEY);
+        unbanPanel.style.display = 'none';
+        return alert('Invalid admin secret.');
+      }
+      const data = await res.json().catch(() => ({}));
+      const bans = Array.isArray(data.bans) ? data.bans : [];
+      localStorage.setItem(OWNER_SECRET_KEY, adminSecret);
+      unbanPanel.style.display = 'block';
+      unbanList.innerHTML = bans.length
+        ? bans.map(b => `
+            <div class="unban-row">
+              <div class="unban-meta">
+                <strong>${escapeHtml(b.name || 'Unknown')}</strong>
+                <code>${escapeHtml(b.playerId || 'IP-ONLY')}</code>
+              </div>
+              <button type="button" class="mini-btn" data-id="${escapeHtml(b.playerId || '')}" data-ip="${escapeHtml(b.ipHash || '')}">Unban</button>
+            </div>
+          `).join('')
+        : '<div class="unban-empty">No banned users.</div>';
+    }
+
+    toggleUnbanBtn?.addEventListener('click', () => loadBanPanel(false));
+    refreshBansBtn?.addEventListener('click', () => loadBanPanel(false));
+    lockBansBtn?.addEventListener('click', () => {
+      adminSecret = '';
+      localStorage.removeItem(OWNER_SECRET_KEY);
+      unbanPanel.style.display = 'none';
+    });
+
+    unbanList?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-id]');
+      if (!btn) return;
+      const res = await fetch('/api/unban', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-admin-secret': adminSecret, 'x-player-id': MY_PLAYER_ID },
+        body: JSON.stringify({ playerId: btn.dataset.id || '', ipHash: btn.dataset.ip || '' })
+      });
+      if (!res.ok) return alert('Unban failed.');
+      await loadBanPanel(false);
+    });
+
+    function initOwnerPanelOnLogin() {
+      const isOwner = localStorage.getItem(OWNER_FLAG_KEY) === '1';
+      if (!toggleUnbanBtn) return;
+      toggleUnbanBtn.style.display = isOwner ? 'inline-block' : 'none';
+      if (!isOwner) return;
+      const savedSecret = localStorage.getItem(OWNER_SECRET_KEY) || '';
+      if (savedSecret) {
+        adminSecret = savedSecret;
+        loadBanPanel(false);
+      }
+    }
+    initOwnerPanelOnLogin();
 
     async function sendChatMessage() {
       if (isSendingChat) return;
       const text = chatInput.value.trim();
       if (!text || !currentLobbyCode) return;
-
       isSendingChat = true;
       chatInput.value = '';
       try {
-        await push(ref(db, `lobbies/${currentLobbyCode}/chat`), {
-          sender: usernameInput.value.trim() || 'Player',
-          text,
-          timestamp: Date.now()
-        });
+        await push(ref(db, `lobbies/${currentLobbyCode}/chat`), { sender: usernameInput.value.trim() || 'Player', text, timestamp: Date.now() });
       } finally {
         isSendingChat = false;
       }
     }
 
     chatSendBtn.addEventListener('click', sendChatMessage);
-    chatInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        sendChatMessage();
-      }
-    });
+    chatInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); sendChatMessage(); } });
 
     startGameBtn.addEventListener('click', async () => {
       const snapshot = await get(currentLobbyRef);
-      const data = snapshot.val();
-      const playersObj = data.players || {};
-
+      const playersObj = snapshot.val().players || {};
       const humanCount = Object.keys(playersObj).filter(id => !playersObj[id].isBot).length;
       const botCount = parseInt(botCountInput.value, 10) || 0;
-
-      if (humanCount + botCount > MAX_LOBBY_PLAYERS) {
-        return alert(`Max ${MAX_LOBBY_PLAYERS} players!`);
-      }
+      if (humanCount + botCount > MAX_LOBBY_PLAYERS) return alert(`Max ${MAX_LOBBY_PLAYERS} players!`);
       if (humanCount + botCount < 2) return alert("Need 2+ players!");
 
       const updates = {};
       const activePlayerIds = Object.keys(playersObj).sort(() => Math.random() - 0.5);
-
       for (let i = 0; i < botCount; i++) {
         const botId = 'bot_' + Date.now() + '_' + i;
-        updates[`players/${botId}`] = {
-          playerId: `BOT-${i + 1}`,
-          name: `Bot ${i + 1}`,
-          avatar: 'https://cdn-icons-png.flaticon.com/512/616/616430.png',
-          isBot: true,
-          alive: true
-        };
+        updates[`players/${botId}`] = { playerId: `BOT-${i + 1}`, name: `Bot ${i + 1}`, avatar: 'https://cdn-icons-png.flaticon.com/512/616/616430.png', isBot: true, alive: true };
         activePlayerIds.push(botId);
       }
-
-      const matchId = `match_${Date.now()}`;
       updates['chat'] = null;
       updates['status'] = 'playing';
-      updates['game'] = { matchId, activePlayers: activePlayerIds, currentTurn: null, eliminated: null, winner: null };
+      updates['game'] = { matchId: `match_${Date.now()}`, activePlayers: activePlayerIds, currentTurn: null, eliminated: null, winner: null };
       await update(currentLobbyRef, updates);
       if (isHost) runHostGameLoop();
     });
 
     function runHostGameLoop() {
       clearHostTimers();
-
       const step = async () => {
         const snapshot = await get(currentLobbyRef);
         const data = snapshot.val();
         if (!data || data.status !== 'playing' || !data.game) return;
-
         let active = data.game.activePlayers || [];
         if (active.length <= 1) {
           const winnerUid = active[0] || null;
@@ -652,19 +616,13 @@
             lastAwardedMatchKey = matchKey;
             await incrementPermanentWin(winnerUid);
           }
-          await update(ref(db, `lobbies/${currentLobbyCode}`), {
-            status: 'finished',
-            'game/winner': winnerUid
-          });
+          await update(ref(db, `lobbies/${currentLobbyCode}`), { status: 'finished', 'game/winner': winnerUid });
           return;
         }
-
         const chosenVictim = active[Math.floor(Math.random() * active.length)];
         await update(ref(db, `lobbies/${currentLobbyCode}/game`), { currentTurn: chosenVictim, eliminated: null });
-
         const t1 = setTimeout(async () => {
           await update(ref(db, `lobbies/${currentLobbyCode}/game`), { eliminated: chosenVictim, currentTurn: null });
-
           const t2 = setTimeout(async () => {
             active = active.filter(id => id !== chosenVictim);
             await update(ref(db, `lobbies/${currentLobbyCode}/game`), { activePlayers: active, eliminated: null });
@@ -675,7 +633,6 @@
         }, 5000);
         hostTimers.push(t1);
       };
-
       step();
     }
 
@@ -683,25 +640,16 @@
       const game = data.game || {};
       const totalPlayers = playerList.length;
       const signature = buildGameSignature(data, playerList);
-
       if (signature !== lastGameSignature) {
         lastGameSignature = signature;
-
         avatarRing.innerHTML = playerList.map((p, index) => {
           const angle = (index / totalPlayers) * 360;
-          const isTurn = (p.id === game.currentTurn);
-          const isDead = !p.alive;
-          const isBeingTaken = (p.id === game.eliminated);
-
           return `
-            <div class="avatar-node ${isTurn ? 'active' : ''} ${isDead ? 'eliminated' : ''} ${isBeingTaken ? 'being-taken' : ''}"
-                 style="--angle: ${angle};">
-              <div class="card-rotate">
-                <div class="card-anim">
-                  <img class="avatar-image" src="${escapeHtml(p.avatar)}" alt="${escapeHtml(p.name)}" />
-                  <span>${escapeHtml(p.name)}${p.isBot ? ' 🤖' : ''}</span>
-                </div>
-              </div>
+            <div class="avatar-node ${p.id === game.currentTurn ? 'active' : ''} ${!p.alive ? 'eliminated' : ''} ${p.id === game.eliminated ? 'being-taken' : ''}" style="--angle: ${angle};">
+              <div class="card-rotate"><div class="card-anim">
+                <img class="avatar-image" src="${escapeHtml(p.avatar)}" alt="${escapeHtml(p.name)}" />
+                <span>${escapeHtml(p.name)}${p.isBot ? ' 🤖' : ''}</span>
+              </div></div>
             </div>
           `;
         }).join('');
@@ -712,13 +660,10 @@
         const targetIndex = playerList.findIndex(p => p.id === game.currentTurn);
         const targetAngle = targetIndex >= 0 ? (targetIndex / totalPlayers) * 360 : 0;
         const spinKey = `${game.currentTurn}-${totalPlayers}`;
-
         if (lastSpinTarget !== spinKey) {
           lastSpinTarget = spinKey;
-          const nextDeg = currentSpinDeg + 360 * 5 - targetAngle;
-          setSpinAngle(nextDeg, false);
+          setSpinAngle(currentSpinDeg + 360 * 5 - targetAngle, false);
         }
-
         cinematicScene.classList.remove('is-taking');
         takenStage.classList.remove('active');
         takenStage.innerHTML = '';
@@ -727,15 +672,13 @@
       } else if (game.eliminated) {
         setSpinAngle(currentSpinDeg, true);
         cinematicScene.classList.add('is-taking');
-
         if (lastRenderedVictim !== game.eliminated) {
           lastRenderedVictim = game.eliminated;
           const victim = playerList.find(p => p.id === game.eliminated);
           if (victim) {
             takenStage.innerHTML = `
               <div class="taken-card">
-                <img class="monster" src="${MONSTER_IMAGE_URL}" alt="Monster"
-                     onerror="this.onerror=null;this.src='${MONSTER_FALLBACK_SVG}';" />
+                <img class="monster" src="${MONSTER_IMAGE_URL}" alt="Monster" onerror="this.onerror=null;this.src='${MONSTER_FALLBACK_SVG}';" />
                 <img class="avatar-image" src="${escapeHtml(victim.avatar)}" alt="${escapeHtml(victim.name)}" />
                 <span>${escapeHtml(victim.name)}${victim.isBot ? ' 🤖' : ''}</span>
                 <span class="taken-badge">TAKEN</span>
@@ -744,7 +687,6 @@
             takenStage.classList.add('active');
           }
         }
-
         turnIndicator.textContent = 'TAKEN INTO THE DARKNESS!';
         turnIndicator.style.color = '#ff1a1a';
       } else {
