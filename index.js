@@ -186,8 +186,8 @@ function renderBannedPage(res) {
   <style>
     html, body {
       margin: 0;
-      width: 100%;
-      height: 100%;
+      width: 100vw;
+      height: 100vh;
       background: #050505;
       display: flex;
       align-items: center;
@@ -199,14 +199,12 @@ function renderBannedPage(res) {
       color: #ff0000;
       font-size: clamp(5rem, 22vw, 18rem);
       letter-spacing: 0.12em;
-      text-shadow: 0 0 40px rgba(255, 0, 0, 0.75);
+      text-shadow: 0 0 45px rgba(255, 0, 0, 0.85);
       user-select: none;
     }
   </style>
 </head>
-<body>
-  <div class="ban-text">BANNED</div>
-</body>
+<body><div class="ban-text">BANNED</div></body>
 </html>`);
 }
 
@@ -222,7 +220,7 @@ app.use(async (req, res, next) => {
       if (req.path.startsWith('/api/')) {
         return res
           .status(403)
-          .set('Cache-Control', 'no-store')
+          .set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
           .json({ banned: true, reason: ban.reason || 'BANNED' });
       }
       return renderBannedPage(res);
@@ -236,6 +234,16 @@ app.use(async (req, res, next) => {
   }
 });
 
+app.get('/api/ban-status', async (req, res) => {
+  const ipHash = req.ipHash || hashIp(getClientIp(req));
+  const cookies = parseCookies(req);
+  const playerId = normalizePlayerId(req.headers['x-player-id']) || normalizePlayerId(cookies.roulette_player_id);
+  const ban = await findBan({ playerId, ipHash });
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  if (ban) return res.status(403).json({ banned: true, reason: ban.reason || 'BANNED' });
+  return res.json({ banned: false });
+});
+
 app.post('/api/session/register', async (req, res) => {
   const playerId = normalizePlayerId(req.body?.playerId);
   const name = String(req.body?.name || '').trim().slice(0, 30) || 'Player';
@@ -245,7 +253,7 @@ app.post('/api/session/register', async (req, res) => {
   if (ban) {
     return res
       .status(403)
-      .set('Cache-Control', 'no-store')
+      .set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
       .json({ banned: true, reason: ban.reason || 'BANNED' });
   }
 
