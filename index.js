@@ -9,6 +9,12 @@ const ADMIN_BAN_SECRET = (process.env.ADMIN_BAN_SECRET || '').trim();
 const IP_HASH_SALT = (process.env.IP_HASH_SALT || ADMIN_BAN_SECRET || 'roulette-salt').trim();
 const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
 const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
+const SITE_DEPLOY_ID = (
+  process.env.SITE_DEPLOY_ID ||
+  process.env.VERCEL_DEPLOYMENT_ID ||
+  process.env.VERCEL_GIT_COMMIT_SHA ||
+  'local-dev'
+).trim();
 
 const memSessions = new Map();
 const memBanById = new Map();
@@ -176,6 +182,7 @@ function renderBannedPage(res) {
   return res
     .status(403)
     .set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+    .set('X-Site-Deploy-Id', SITE_DEPLOY_ID)
     .type('html')
     .send(`<!DOCTYPE html>
 <html lang="en">
@@ -221,11 +228,13 @@ app.use(async (req, res, next) => {
         return res
           .status(403)
           .set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
-          .json({ banned: true, reason: ban.reason || 'BANNED' });
+          .set('X-Site-Deploy-Id', SITE_DEPLOY_ID)
+          .json({ banned: true, deployId: SITE_DEPLOY_ID, reason: ban.reason || 'BANNED' });
       }
       return renderBannedPage(res);
     }
 
+    res.set('X-Site-Deploy-Id', SITE_DEPLOY_ID);
     req.ipHash = ipHash;
     return next();
   } catch (err) {
@@ -239,9 +248,13 @@ app.get('/api/ban-status', async (req, res) => {
   const cookies = parseCookies(req);
   const playerId = normalizePlayerId(req.headers['x-player-id']) || normalizePlayerId(cookies.roulette_player_id);
   const ban = await findBan({ playerId, ipHash });
-  res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  if (ban) return res.status(403).json({ banned: true, reason: ban.reason || 'BANNED' });
-  return res.json({ banned: false });
+  res
+    .set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+    .set('X-Site-Deploy-Id', SITE_DEPLOY_ID);
+  if (ban) {
+    return res.status(403).json({ banned: true, deployId: SITE_DEPLOY_ID, reason: ban.reason || 'BANNED' });
+  }
+  return res.json({ banned: false, deployId: SITE_DEPLOY_ID });
 });
 
 app.post('/api/session/register', async (req, res) => {
@@ -254,13 +267,14 @@ app.post('/api/session/register', async (req, res) => {
     return res
       .status(403)
       .set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
-      .json({ banned: true, reason: ban.reason || 'BANNED' });
+      .set('X-Site-Deploy-Id', SITE_DEPLOY_ID)
+      .json({ banned: true, deployId: SITE_DEPLOY_ID, reason: ban.reason || 'BANNED' });
   }
 
   if (playerId) {
     await saveSession({ playerId, name, ipHash, seenAt: Date.now() });
   }
-  return res.json({ ok: true });
+  return res.json({ ok: true, deployId: SITE_DEPLOY_ID });
 });
 
 app.post('/api/ban', async (req, res) => {
@@ -285,17 +299,18 @@ app.post('/api/ban', async (req, res) => {
     name: name || 'Unknown',
     ipHash: ipHash || null,
     reason: String(req.body?.reason || 'Permanent site ban').slice(0, 140),
+    deployId: SITE_DEPLOY_ID,
     bannedAt: Date.now()
   };
 
   await saveBan(record);
-  return res.json({ ok: true, ban: record });
+  return res.json({ ok: true, deployId: SITE_DEPLOY_ID, ban: record });
 });
 
 app.get('/api/bans', async (req, res) => {
   if (!isAuthorizedAdmin(req)) return res.status(401).json({ error: 'Unauthorized' });
   const bans = await listAllBans();
-  return res.json({ ok: true, bans });
+  return res.json({ ok: true, deployId: SITE_DEPLOY_ID, bans });
 });
 
 app.post('/api/unban', async (req, res) => {
@@ -306,10 +321,10 @@ app.post('/api/unban', async (req, res) => {
   if (!playerId && !ipHash) return res.status(400).json({ error: 'Missing playerId or ipHash' });
 
   const removed = await deleteBan({ playerId, ipHash });
-  return res.json({ ok: true, ...removed });
+  return res.json({ ok: true, deployId: SITE_DEPLOY_ID, ...removed });
 });
 
 app.use(express.static(path.join(__dirname, 'public')));
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Server listening on ${PORT}`));
+app.listen(PORT, () => console.log(`Server listening on ${PORT} (deploy: ${SITE_DEPLOY_ID})`));
