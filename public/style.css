@@ -404,7 +404,7 @@ body {
 
 #cinematic-scene.is-taking #foreground-table,
 #cinematic-scene.is-taking #carousel {
-  filter: brightness(0.45) blur(1px);
+  filter: brightness(0.45);
   transition: filter 0.35s ease;
 }
 
@@ -613,7 +613,7 @@ body {
   0% { opacity: 0; transform: translateY(130px) scale(0.85); }
   18% { opacity: 1; transform: translateY(-30px) scale(1.08); }
   45% { opacity: 1; transform: translateY(-30px) scale(1.08); }
-  100% { opacity: 0; transform: translate(260px, -110px) scale(0.25); filter: blur(8px); }
+  100% { opacity: 0; transform: translate(260px, -110px) scale(0.25); }
 }
 
 @keyframes monsterGrab {
