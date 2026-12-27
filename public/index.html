@@ -6,18 +6,22 @@
   <title>THE ROULETTE 2</title>
   <link rel="icon" type="image/png" href="https://imagepaste.org/i/b7bszach.png">
   <link rel="stylesheet" href="style.css" />
-  
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.css" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.1/cropper.min.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
 </head>
 <body>
 
-  <!-- MENU SCREEN -->
+  <!-- MENU SCREEN (No emails; auto-issued player ID + name + avatar) -->
   <div id="menu-screen" class="screen active">
     <div class="glass-panel menu-container">
       <h1 class="game-title">THE ROULETTE<br><span>2</span></h1>
-      
+
+      <div class="player-id-card">
+        <span>YOUR ID: <code id="my-player-id">RLT-...</code></span>
+        <button type="button" id="copy-id-btn" class="mini-btn">Copy</button>
+      </div>
+
       <div class="avatar-section">
         <label for="avatar-input" class="avatar-upload-label" id="avatar-label">
           <img id="avatar-preview" src="" alt="Preview" />
@@ -28,12 +32,11 @@
       </div>
 
       <input type="text" id="username-input" placeholder="ENTER YOUR NAME" maxlength="30" class="name-input" />
-      
+
       <div class="divider"><span>OR</span></div>
 
       <input type="text" id="join-code-input" placeholder="ENTER CODE" maxlength="4" class="code-input" />
       <button id="join-btn" class="btn btn-join" disabled>Join Lobby</button>
-      
       <button id="host-btn" class="btn btn-host" disabled>Host New Lobby</button>
     </div>
   </div>
@@ -56,7 +59,7 @@
         <strong id="room-code-display"></strong>
       </div>
       <div id="lobby-player-list"></div>
-      
+
       <div id="host-controls" class="host-controls" style="display:none;">
         <div class="bot-input-group">
           <label>ADD BOTS:</label>
@@ -73,17 +76,18 @@
   <!-- GAME SCREEN -->
   <div id="game-screen" class="screen">
     <h2 id="turn-indicator">Waiting...</h2>
-    
+
     <div id="cinematic-scene">
       <div id="void-background"></div>
 
-      <!-- The circular track that spins behind the table -->
       <div id="carousel">
         <div id="avatar-ring"></div>
       </div>
 
-      <!-- The massive brown table -->
       <div id="foreground-table"></div>
+
+      <!-- Taken player floats ABOVE the brown table, always straight -->
+      <div id="taken-stage"></div>
     </div>
 
     <div id="winner-overlay" class="overlay" style="display:none;">
@@ -104,7 +108,6 @@
     <source src="https://www.image2url.com/r2/default/audio/1793564169307-d6bfda4b-1820-4f32-9a8e-696ead87d892.mp3" type="audio/mpeg" />
   </audio>
 
-  <!-- UI LOGIC -->
   <script>
     const usernameInput = document.getElementById('username-input');
     const avatarPreview = document.getElementById('avatar-preview');
@@ -112,41 +115,63 @@
     const uploadBtn = document.getElementById('upload-btn');
     const joinBtn = document.getElementById('join-btn');
     const hostBtn = document.getElementById('host-btn');
+    const myPlayerIdEl = document.getElementById('my-player-id');
+    const copyIdBtn = document.getElementById('copy-id-btn');
 
     const audioEl = document.getElementById('menu-music');
     document.addEventListener('click', () => { if (audioEl.paused) audioEl.play().catch(() => {}); });
-    audioEl.addEventListener('pause', () => { audioEl.play().catch(() => {}); });
 
-    let myAvatarBase64 = ''; 
+    function getOrCreatePlayerId() {
+      try {
+        let id = localStorage.getItem('roulette_player_id');
+        if (!id) {
+          const rand = crypto.randomUUID
+            ? crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase()
+            : Math.random().toString(36).slice(2, 10).toUpperCase();
+          id = `RLT-${rand}`;
+          localStorage.setItem('roulette_player_id', id);
+        }
+        return id;
+      } catch (e) {
+        return `RLT-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+      }
+    }
+
+    const MY_PLAYER_ID = getOrCreatePlayerId();
+    myPlayerIdEl.textContent = MY_PLAYER_ID;
+
+    copyIdBtn.addEventListener('click', () => {
+      navigator.clipboard?.writeText(MY_PLAYER_ID).catch(() => {});
+      copyIdBtn.textContent = 'Copied';
+      setTimeout(() => { copyIdBtn.textContent = 'Copy'; }, 1200);
+    });
+
+    let myAvatarBase64 = '';
 
     function checkButtons() {
-        if (myAvatarBase64 && usernameInput.value.trim() !== '') {
-            joinBtn.disabled = false;
-            hostBtn.disabled = false;
-        } else {
-            joinBtn.disabled = true;
-            hostBtn.disabled = true;
-        }
+      const ready = Boolean(myAvatarBase64 && usernameInput.value.trim());
+      joinBtn.disabled = !ready;
+      hostBtn.disabled = !ready;
     }
 
     try {
-        const savedName = localStorage.getItem('roulette_username');
-        if (savedName) usernameInput.value = savedName;
-        const savedAvatar = localStorage.getItem('roulette_avatar_base64');
-        if (savedAvatar) {
-            myAvatarBase64 = savedAvatar;
-            avatarPreview.src = savedAvatar;
-            avatarPreview.style.display = 'block';
-            avatarPlaceholder.style.display = 'none';
-            uploadBtn.textContent = 'Uploaded ✓';
-            uploadBtn.style.background = '#10b981';
-            checkButtons();
-        }
+      const savedName = localStorage.getItem('roulette_username');
+      if (savedName) usernameInput.value = savedName;
+      const savedAvatar = localStorage.getItem('roulette_avatar_base64');
+      if (savedAvatar) {
+        myAvatarBase64 = savedAvatar;
+        avatarPreview.src = savedAvatar;
+        avatarPreview.style.display = 'block';
+        avatarPlaceholder.style.display = 'none';
+        uploadBtn.textContent = 'Uploaded ✓';
+        uploadBtn.style.background = '#10b981';
+        checkButtons();
+      }
     } catch (e) {}
 
     usernameInput.addEventListener('input', () => {
-        try { localStorage.setItem('roulette_username', usernameInput.value.trim()); } catch (e) {}
-        checkButtons();
+      try { localStorage.setItem('roulette_username', usernameInput.value.trim()); } catch (e) {}
+      checkButtons();
     });
 
     let cropper;
@@ -156,13 +181,13 @@
     const cropperModal = document.getElementById('cropper-modal');
 
     avatarInput.addEventListener('change', (e) => {
-      const file = e.target.files[0]; 
+      const file = e.target.files[0];
       if (!file) return;
       originalFile = file;
       const reader = new FileReader();
       reader.onload = (event) => {
         imageToCrop.src = event.target.result;
-        if (typeof Cropper === 'undefined') { processUpload(file); return; }
+        if (typeof Cropper === 'undefined') { finishUpload(event.target.result); return; }
         cropperModal.style.display = 'flex';
         if (cropper) cropper.destroy();
         cropper = new Cropper(imageToCrop, { aspectRatio: 1, viewMode: 1, dragMode: 'move', autoCropArea: 1, background: false });
@@ -170,54 +195,48 @@
       reader.readAsDataURL(file);
     });
 
-    document.getElementById('btn-cancel-crop').addEventListener('click', () => { 
-        cropperModal.style.display = 'none'; avatarInput.value = ''; 
+    document.getElementById('btn-cancel-crop').addEventListener('click', () => {
+      cropperModal.style.display = 'none';
+      avatarInput.value = '';
     });
 
     document.getElementById('btn-save-crop').addEventListener('click', () => {
       if (cropper && typeof Cropper !== 'undefined') {
-          const canvas = cropper.getCroppedCanvas({ width: 128, height: 128 });
-          const base64String = canvas.toDataURL('image/jpeg', 0.8);
-          cropperModal.style.display = 'none';
-          processUpload(base64String);
+        const canvas = cropper.getCroppedCanvas({ width: 128, height: 128 });
+        const base64String = canvas.toDataURL('image/jpeg', 0.8);
+        cropperModal.style.display = 'none';
+        finishUpload(base64String);
       } else {
-          cropperModal.style.display = 'none';
-          if (originalFile) processUpload(originalFile);
+        cropperModal.style.display = 'none';
+        if (originalFile) {
+          const reader = new FileReader();
+          reader.onload = (e) => finishUpload(e.target.result);
+          reader.readAsDataURL(originalFile);
+        }
       }
     });
 
-    function processUpload(fileOrBase64) {
-        if (typeof fileOrBase64 === 'string') {
-            finishUpload(fileOrBase64);
-        } else {
-            const reader = new FileReader();
-            reader.onload = (e) => finishUpload(e.target.result);
-            reader.readAsDataURL(fileOrBase64);
-        }
-    }
-
     function finishUpload(base64) {
-        myAvatarBase64 = base64;
-        avatarPreview.src = base64;
-        avatarPreview.style.display = 'block'; 
-        avatarPlaceholder.style.display = 'none';
-        try { localStorage.setItem('roulette_avatar_base64', base64); } catch (e) {}
-        checkButtons();
-        uploadBtn.textContent = 'Uploaded ✓'; 
-        uploadBtn.style.background = '#10b981';
+      myAvatarBase64 = base64;
+      avatarPreview.src = base64;
+      avatarPreview.style.display = 'block';
+      avatarPlaceholder.style.display = 'none';
+      try { localStorage.setItem('roulette_avatar_base64', base64); } catch (e) {}
+      checkButtons();
+      uploadBtn.textContent = 'Uploaded ✓';
+      uploadBtn.style.background = '#10b981';
     }
   </script>
-  
-  <!-- GAME LOGIC -->
+
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getDatabase, ref, set, push, onValue, update, onDisconnect, get, remove } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+    import { getDatabase, ref, set, push, onValue, update, onDisconnect, get, remove, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
     import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAhpEonUevmgZnV1Dq-c_JqAq80gH3sDcg",
       authDomain: "roulette-c19e5.firebaseapp.com",
-      databaseURL: "https://roulette-c19e5-default-rtdb.firebaseio.com/", 
+      databaseURL: "https://roulette-c19e5-default-rtdb.firebaseio.com/",
       projectId: "roulette-c19e5",
       storageBucket: "roulette-c19e5.firebasestorage.app",
       messagingSenderId: "457070238408",
@@ -245,47 +264,124 @@
     const chatMessages = document.getElementById('chat-messages');
     const chatInput = document.getElementById('chat-input');
     const chatSendBtn = document.getElementById('chat-send-btn');
-    
+
     const carousel = document.getElementById('carousel');
+    const tableEl = document.getElementById('foreground-table');
     const avatarRing = document.getElementById('avatar-ring');
+    const takenStage = document.getElementById('taken-stage');
 
     let myUid = null;
     let currentLobbyCode = null;
     let currentLobbyRef = null;
     let isHost = false;
-    let finalCarouselRotation = 0;
+    let currentSpinDeg = 0;
+    let lastSpinTarget = null;
+    let unsubLobby = null;
+    let unsubChat = null;
+    let hostTimers = [];
 
     signInAnonymously(auth).catch(console.error);
     onAuthStateChanged(auth, (user) => { if (user) myUid = user.uid; });
 
-    hostBtn.addEventListener('click', () => {
+    function clearHostTimers() {
+      hostTimers.forEach(clearTimeout);
+      hostTimers = [];
+    }
+
+    function setSpinAngle(deg, instant = false) {
+      currentSpinDeg = deg;
+      document.documentElement.style.setProperty('--spin-deg', `${deg}deg`);
+      carousel.classList.toggle('instant', instant);
+      tableEl.classList.toggle('instant', instant);
+    }
+
+    async function registerAndCheckBan(code, role) {
+      const res = await fetch('/api/session/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          playerId: MY_PLAYER_ID,
+          name: usernameInput.value.trim(),
+          code,
+          role
+        })
+      });
+      if (res.status === 403) {
+        const body = await res.json().catch(() => ({}));
+        alert(body.reason || 'You are banned.');
+        return false;
+      }
+      return true;
+    }
+
+    hostBtn.addEventListener('click', async () => {
       if (!myAvatarBase64 || !usernameInput.value.trim()) return alert("Need name and avatar!");
       const code = generateRoomCode();
-      set(ref(db, 'lobbies/' + code), {
-        host: myUid, status: 'waiting',
-        players: { [myUid]: { name: usernameInput.value.trim(), avatar: myAvatarBase64, isBot: false, alive: true } }
-      }).then(() => enterLobby(code));
+      const allowed = await registerAndCheckBan(code, 'host');
+      if (!allowed) return;
+
+      await set(ref(db, 'lobbies/' + code), {
+        host: myUid,
+        status: 'waiting',
+        players: {
+          [myUid]: {
+            playerId: MY_PLAYER_ID,
+            name: usernameInput.value.trim(),
+            avatar: myAvatarBase64,
+            isBot: false,
+            alive: true
+          }
+        }
+      });
+
+      await push(ref(db, `lobbyLogs/${code}`), {
+        uid: myUid,
+        playerId: MY_PLAYER_ID,
+        name: usernameInput.value.trim(),
+        role: 'host',
+        joinedAt: serverTimestamp()
+      }).catch(() => {});
+
+      enterLobby(code);
     });
 
     joinBtn.addEventListener('click', async () => {
       if (!myAvatarBase64 || !usernameInput.value.trim()) return alert("Need name and avatar!");
       const code = joinCodeInput.value.trim().toUpperCase();
       if (code.length !== 4) return alert("Invalid code.");
-      
+
+      const allowed = await registerAndCheckBan(code, 'guest');
+      if (!allowed) return;
+
       const snapshot = await get(ref(db, 'lobbies/' + code));
       if (!snapshot.exists()) return alert("Lobby not found!");
       const lobby = snapshot.val();
       const playersObj = lobby.players || {};
-      
       if (Object.keys(playersObj).length >= 6) return alert("Lobby is full!");
 
-      await update(ref(db, `lobbies/${code}/players/${myUid}`), { 
-          name: usernameInput.value.trim(), avatar: myAvatarBase64, isBot: false, alive: true 
+      await update(ref(db, `lobbies/${code}/players/${myUid}`), {
+        playerId: MY_PLAYER_ID,
+        name: usernameInput.value.trim(),
+        avatar: myAvatarBase64,
+        isBot: false,
+        alive: true
       });
+
+      await push(ref(db, `lobbyLogs/${code}`), {
+        uid: myUid,
+        playerId: MY_PLAYER_ID,
+        name: usernameInput.value.trim(),
+        role: 'guest',
+        joinedAt: serverTimestamp()
+      }).catch(() => {});
+
       enterLobby(code);
     });
 
     function enterLobby(code) {
+      if (unsubLobby) unsubLobby();
+      if (unsubChat) unsubChat();
+
       currentLobbyCode = code;
       currentLobbyRef = ref(db, 'lobbies/' + code);
       menuScreen.classList.remove('active');
@@ -293,9 +389,13 @@
       roomCodeDisplay.textContent = code;
       onDisconnect(ref(db, `lobbies/${code}/players/${myUid}`)).remove();
 
-      onValue(currentLobbyRef, (snapshot) => {
+      unsubLobby = onValue(currentLobbyRef, (snapshot) => {
         const data = snapshot.val();
-        if (!data) { window.location.reload(); return; }
+        if (!data) {
+          clearHostTimers();
+          window.location.reload();
+          return;
+        }
 
         const players = data.players || {};
         const playerList = Object.keys(players).map(id => ({ id, ...players[id] }));
@@ -306,6 +406,8 @@
             ${isHost && p.id !== myUid ? `<button class="kick-btn" onclick="kickPlayer('${p.id}')">X</button>` : ''}
             <img src="${p.avatar}" alt="${p.name}" />
             <span>${p.name}${p.isBot ? ' 🤖' : ''}</span>
+            <span class="player-id-sub">${p.playerId || 'BOT'}</span>
+            ${isHost && !p.isBot && p.id !== myUid ? `<button class="ban-btn" onclick="banPlayer('${p.id}', '${p.playerId || ''}')">BAN ID + IP</button>` : ''}
           </div>
         `).join('');
 
@@ -316,43 +418,68 @@
           lobbyScreen.classList.remove('active');
           gameScreen.classList.add('active');
           updateGameUI(data, playerList);
-        } else if (data.status === 'waiting') {
+        } else {
+          clearHostTimers();
           gameScreen.classList.remove('active');
           lobbyScreen.classList.add('active');
           winnerOverlay.style.display = 'none';
-          finalCarouselRotation = 0;
-          carousel.style.transition = 'none';
-          carousel.style.transform = 'rotate(0deg)'; 
+          takenStage.classList.remove('active');
+          takenStage.innerHTML = '';
+          lastSpinTarget = null;
+          setSpinAngle(0, true);
         }
       });
 
-      onValue(ref(db, `lobbies/${code}/chat`), (snapshot) => {
+      unsubChat = onValue(ref(db, `lobbies/${code}/chat`), (snapshot) => {
         const msgs = snapshot.val();
         if (msgs) {
-          chatMessages.innerHTML = Object.values(msgs).map(m => `<p><strong>${m.sender}:</strong> ${m.text}</p>`).join('');
+          chatMessages.innerHTML = Object.values(msgs)
+            .map(m => `<p><strong>${m.sender}</strong> <code>[${m.playerId || ''}]</code>: ${m.text}</p>`)
+            .join('');
           chatMessages.scrollTop = chatMessages.scrollHeight;
         }
       });
     }
 
     window.kickPlayer = async (playerId) => {
-        if (!isHost) return;
-        if (playerId === myUid) return alert("You can't kick yourself!");
-        await remove(ref(db, `lobbies/${currentLobbyCode}/players/${playerId}`));
+      if (!isHost || playerId === myUid) return;
+      await remove(ref(db, `lobbies/${currentLobbyCode}/players/${playerId}`));
+    };
+
+    window.banPlayer = async (playerId, targetPlayerId) => {
+      if (!isHost || playerId === myUid) return;
+      const secret = prompt('Enter ADMIN_BAN_SECRET to ban ID + IP hash:');
+      if (!secret) return;
+      const res = await fetch('/api/ban', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-secret': secret
+        },
+        body: JSON.stringify({ playerId: targetPlayerId })
+      });
+      if (!res.ok) return alert('Ban failed (check secret).');
+      await remove(ref(db, `lobbies/${currentLobbyCode}/players/${playerId}`));
+      alert(`Banned ${targetPlayerId} (ID + IP hash).`);
     };
 
     chatSendBtn.addEventListener('click', async () => {
       const text = chatInput.value.trim();
       if (!text || !currentLobbyCode) return;
-      await push(ref(db, `lobbies/${currentLobbyCode}/chat`), { sender: usernameInput.value.trim(), text, timestamp: Date.now() });
+      await push(ref(db, `lobbies/${currentLobbyCode}/chat`), {
+        sender: usernameInput.value.trim(),
+        playerId: MY_PLAYER_ID,
+        text,
+        timestamp: Date.now()
+      });
       chatInput.value = '';
     });
 
     startGameBtn.addEventListener('click', async () => {
       const snapshot = await get(currentLobbyRef);
       const data = snapshot.val();
-      const playersObj = data.players;
-      
+      const playersObj = data.players || {};
+
       const humanCount = Object.keys(playersObj).filter(id => !playersObj[id].isBot).length;
       const botCount = parseInt(botCountInput.value, 10) || 0;
 
@@ -360,27 +487,29 @@
       if (humanCount + botCount < 2) return alert("Need 2+ players!");
 
       const updates = {};
-      
-      // SHUFFLE THE PLAYER ORDER TO PREVENT ANY BIAS
       const activePlayerIds = Object.keys(playersObj).sort(() => Math.random() - 0.5);
 
       for (let i = 0; i < botCount; i++) {
         const botId = 'bot_' + Date.now() + '_' + i;
-        updates[`players/${botId}`] = { 
-            name: `Bot ${i+1}`, 
-            avatar: 'https://cdn-icons-png.flaticon.com/512/616/616430.png', 
-            isBot: true, alive: true 
+        updates[`players/${botId}`] = {
+          playerId: `BOT-${i + 1}`,
+          name: `Bot ${i + 1}`,
+          avatar: 'https://cdn-icons-png.flaticon.com/512/616/616430.png',
+          isBot: true,
+          alive: true
         };
         activePlayerIds.push(botId);
       }
-      
+
       updates['status'] = 'playing';
       updates['game'] = { activePlayers: activePlayerIds, currentTurn: null, eliminated: null, winner: null };
       await update(currentLobbyRef, updates);
       if (isHost) runHostGameLoop();
     });
 
-    async function runHostGameLoop() {
+    function runHostGameLoop() {
+      clearHostTimers();
+
       const step = async () => {
         const snapshot = await get(currentLobbyRef);
         const data = snapshot.val();
@@ -388,32 +517,31 @@
 
         let active = data.game.activePlayers || [];
         if (active.length <= 1) {
-          await update(ref(db, `lobbies/${currentLobbyCode}`), { status: 'finished', 'game/winner': active[0] || null });
+          await update(ref(db, `lobbies/${currentLobbyCode}`), {
+            status: 'finished',
+            'game/winner': active[0] || null
+          });
           return;
         }
 
-        // 1. Pick the chosen one and START SPIN
         const chosenVictim = active[Math.floor(Math.random() * active.length)];
-        
-        // DEBUG LOG: Check your console to see it's random
-        console.log("Spinning to:", data.players[chosenVictim].name);
-        
         await update(ref(db, `lobbies/${currentLobbyCode}/game`), { currentTurn: chosenVictim, eliminated: null });
-        
-        // 2. Wait for spin to end (5s), then the EXACT SAME GUY gets taken
-        setTimeout(async () => {
-          console.log("Eliminating:", data.players[chosenVictim].name);
+
+        const t1 = setTimeout(async () => {
+          // Table stops on chosenVictim, then lifts them ABOVE the table
           await update(ref(db, `lobbies/${currentLobbyCode}/game`), { eliminated: chosenVictim, currentTurn: null });
-          
-          // 3. Wait 5 seconds for the monster to finish taking them, then reset
-          setTimeout(async () => {
+
+          const t2 = setTimeout(async () => {
             active = active.filter(id => id !== chosenVictim);
             await update(ref(db, `lobbies/${currentLobbyCode}/game`), { activePlayers: active, eliminated: null });
             await update(ref(db, `lobbies/${currentLobbyCode}/players/${chosenVictim}`), { alive: false });
-            step(); 
-          }, 5000); // 5 SECOND TAKING DELAY
-        }, 5000); // 5 SECOND SPIN DELAY
+            step();
+          }, 5000);
+          hostTimers.push(t2);
+        }, 5000);
+        hostTimers.push(t1);
       };
+
       step();
     }
 
@@ -421,9 +549,8 @@
       const game = data.game || {};
       const totalPlayers = playerList.length;
 
-      // 1. Build Avatars
       avatarRing.innerHTML = playerList.map((p, index) => {
-        const angle = (index / totalPlayers) * 360; 
+        const angle = (index / totalPlayers) * 360;
         const isTurn = (p.id === game.currentTurn);
         const isDead = !p.alive;
         const isBeingTaken = (p.id === game.eliminated);
@@ -431,52 +558,55 @@
         return `
           <div class="avatar-node ${isTurn ? 'active' : ''} ${isDead ? 'eliminated' : ''} ${isBeingTaken ? 'being-taken' : ''}"
                style="--angle: ${angle};">
-            <div class="card-rotate" style="--inv-angle: -${angle}deg;">
+            <div class="card-rotate">
               <div class="card-anim">
                 <img class="avatar-image" src="${p.avatar}" alt="${p.name}" />
                 <span>${p.name}${p.isBot ? ' 🤖' : ''}</span>
-                ${isBeingTaken ? `<img class="monster" src="https://imagepaste.org/i/vpxgqzp9.png" alt="Monster">` : ''}
               </div>
             </div>
           </div>
         `;
       }).join('');
 
-      // 2. Handle Spin
       if (game.currentTurn) {
         const targetIndex = playerList.findIndex(p => p.id === game.currentTurn);
-        
-        const targetAngle = (targetIndex / totalPlayers) * 360;
-        finalCarouselRotation = (360 * 5) - targetAngle; 
+        const targetAngle = targetIndex >= 0 ? (targetIndex / totalPlayers) * 360 : 0;
+        const spinKey = `${game.currentTurn}-${totalPlayers}`;
 
-        carousel.style.transition = 'transform 5s cubic-bezier(0.2, 0.8, 0.2, 1)';
-        carousel.style.transform = `rotate(${finalCarouselRotation}deg)`;
+        if (lastSpinTarget !== spinKey) {
+          lastSpinTarget = spinKey;
+          const nextDeg = currentSpinDeg + 360 * 5 - targetAngle;
+          setSpinAngle(nextDeg, false);
+        }
 
-        document.querySelectorAll('.card-rotate').forEach((el, i) => {
-            const nodeAngle = (i / totalPlayers) * 360;
-            el.style.transition = 'transform 5s cubic-bezier(0.2, 0.8, 0.2, 1)';
-            el.style.transform = `rotate(${-(finalCarouselRotation + nodeAngle)}deg)`; 
-        });
-        
-        turnIndicator.textContent = `Spinning...`;
-        turnIndicator.style.color = "#f5c542";
-      } 
-      else if (game.eliminated) {
-        carousel.style.transition = 'none';
-        carousel.style.transform = `rotate(${finalCarouselRotation}deg)`;
+        takenStage.classList.remove('active');
+        takenStage.innerHTML = '';
+        turnIndicator.textContent = 'SPINNING...';
+        turnIndicator.style.color = '#f5c542';
+      } else if (game.eliminated) {
+        // Freeze table/carousel at exact landing angle
+        setSpinAngle(currentSpinDeg, true);
 
-        document.querySelectorAll('.card-rotate').forEach((el, i) => {
-            const nodeAngle = (i / totalPlayers) * 360;
-            el.style.transition = 'none';
-            el.style.transform = `rotate(${-(finalCarouselRotation + nodeAngle)}deg)`; 
-        });
-        
-        turnIndicator.textContent = `TAKEN INTO THE DARKNESS!`;
-        turnIndicator.style.color = "#ff1a1a";
-      } 
-      else {
-        turnIndicator.textContent = `Spinning...`;
-        turnIndicator.style.color = "#fff";
+        const victim = playerList.find(p => p.id === game.eliminated);
+        if (victim) {
+          takenStage.innerHTML = `
+            <div class="taken-card">
+              <img class="monster" src="https://imagepaste.org/i/vpxgqzp9.png" alt="Monster" />
+              <img class="avatar-image" src="${victim.avatar}" alt="${victim.name}" />
+              <span>${victim.name} (${victim.playerId || 'BOT'})</span>
+            </div>
+          `;
+          takenStage.classList.add('active');
+        }
+
+        turnIndicator.textContent = 'TAKEN INTO THE DARKNESS!';
+        turnIndicator.style.color = '#ff1a1a';
+      } else {
+        setSpinAngle(currentSpinDeg, true);
+        takenStage.classList.remove('active');
+        takenStage.innerHTML = '';
+        turnIndicator.textContent = 'WAITING...';
+        turnIndicator.style.color = '#fff';
       }
 
       if (data.status === 'finished' && game.winner) {
@@ -487,13 +617,14 @@
     }
 
     backToLobbyBtn.addEventListener('click', async () => {
-      if (!isHost) return alert("Only host can restart."); 
+      if (!isHost) return alert("Only host can restart.");
+      clearHostTimers();
       await update(currentLobbyRef, { status: 'waiting', game: null });
       const snapshot = await get(ref(db, `lobbies/${currentLobbyCode}/players`));
       if (snapshot.exists()) {
-          const updates = {};
-          snapshot.forEach(child => { updates[`players/${child.key}/alive`] = true; });
-          await update(currentLobbyRef, updates);
+        const updates = {};
+        snapshot.forEach(child => { updates[`players/${child.key}/alive`] = true; });
+        await update(currentLobbyRef, updates);
       }
     });
 
