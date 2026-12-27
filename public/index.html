@@ -53,11 +53,14 @@
   <!-- LOBBY SCREEN -->
   <div id="lobby-screen" class="screen">
     <div class="glass-panel lobby-container">
-      <h1 class="lobby-title">LOBBY</h1>
-      <div class="room-code-box">
-        <span>ROOM CODE</span>
-        <strong id="room-code-display"></strong>
+      <div class="lobby-header">
+        <h1 class="lobby-title">LOBBY</h1>
+        <div class="room-code-box">
+          <span>ROOM CODE</span>
+          <strong id="room-code-display"></strong>
+        </div>
       </div>
+
       <div id="lobby-player-list"></div>
 
       <div id="host-controls" class="host-controls" style="display:none;">
@@ -230,7 +233,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getDatabase, ref, set, push, onValue, update, onDisconnect, get, remove, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+    import { getDatabase, ref, set, push, onValue, update, onDisconnect, get, remove, serverTimestamp, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
     import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
     const MAX_LOBBY_PLAYERS = 20;
@@ -299,11 +302,14 @@
     let lastSpinTarget = null;
     let lastGameSignature = '';
     let lastRenderedVictim = null;
+    let lastAwardedMatchKey = null;
     let isSendingChat = false;
     let unsubLobby = null;
     let unsubChat = null;
+    let unsubWins = null;
     let hostTimers = [];
     const lobbyPlayerIds = new Map();
+    const playerWinsMap = new Map();
 
     function escapeHtml(value) {
       return String(value ?? '')
@@ -315,7 +321,22 @@
     }
 
     signInAnonymously(auth).catch(console.error);
-    onAuthStateChanged(auth, (user) => { if (user) myUid = user.uid; });
+    onAuthStateChanged(auth, (user) => {
+      if (user) {
+        myUid = user.uid;
+        ensureWinRecord(myUid);
+      }
+    });
+
+    async function ensureWinRecord(uid) {
+      if (!uid) return;
+      await runTransaction(ref(db, `wins/${uid}`), (current) => (typeof current === 'number' ? current : 0)).catch(() => {});
+    }
+
+    async function incrementPermanentWin(winnerUid) {
+      if (!winnerUid || winnerUid.startsWith('bot_')) return;
+      await runTransaction(ref(db, `wins/${winnerUid}`), (current) => (typeof current === 'number' ? current + 1 : 1)).catch(() => {});
+    }
 
     function clearHostTimers() {
       hostTimers.forEach(clearTimeout);
@@ -343,6 +364,26 @@
         active,
         roster
       ].join('::');
+    }
+
+    function renderLobbyPlayers(playerList) {
+      lobbyPlayerList.innerHTML = playerList.map(p => {
+        const wins = p.isBot ? 0 : (playerWinsMap.get(p.id) || 0);
+        const winLabel = p.isBot ? '🤖 BOT' : `🏆 ${wins} ${wins === 1 ? 'Win' : 'Wins'}`;
+        return `
+          <div class="player-card">
+            ${isHost && p.id !== myUid ? `<button class="kick-btn" title="Kick" onclick="kickPlayer('${escapeHtml(p.id)}')">✕</button>` : ''}
+            <img src="${escapeHtml(p.avatar)}" alt="${escapeHtml(p.name)}" />
+            <span class="player-name">${escapeHtml(p.name)}</span>
+            <span class="win-badge">${winLabel}</span>
+            ${isHost && !p.isBot && p.id !== myUid ? `
+              <div class="player-actions">
+                <button class="ban-btn" onclick="banPlayer('${escapeHtml(p.id)}')">BAN ID + IP</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
     }
 
     async function registerAndCheckBan(code, role) {
@@ -433,6 +474,7 @@
     function enterLobby(code) {
       if (unsubLobby) unsubLobby();
       if (unsubChat) unsubChat();
+      if (unsubWins) unsubWins();
 
       currentLobbyCode = code;
       currentLobbyRef = ref(db, 'lobbies/' + code);
@@ -441,6 +483,17 @@
       lobbyScreen.classList.add('active');
       roomCodeDisplay.textContent = code;
       onDisconnect(ref(db, `lobbies/${code}/players/${myUid}`)).remove();
+
+      let latestPlayerList = [];
+
+      unsubWins = onValue(ref(db, 'wins'), (snapshot) => {
+        const winsObj = snapshot.val() || {};
+        playerWinsMap.clear();
+        Object.entries(winsObj).forEach(([uid, count]) => {
+          playerWinsMap.set(uid, typeof count === 'number' ? count : 0);
+        });
+        if (latestPlayerList.length) renderLobbyPlayers(latestPlayerList);
+      });
 
       unsubLobby = onValue(currentLobbyRef, (snapshot) => {
         const data = snapshot.val();
@@ -452,6 +505,7 @@
 
         const players = data.players || {};
         const playerList = Object.keys(players).map(id => ({ id, ...players[id] }));
+        latestPlayerList = playerList;
         isHost = (data.host === myUid);
 
         lobbyPlayerIds.clear();
@@ -459,14 +513,7 @@
           if (p.playerId) lobbyPlayerIds.set(p.id, p.playerId);
         });
 
-        lobbyPlayerList.innerHTML = playerList.map(p => `
-          <div class="player-card">
-            ${isHost && p.id !== myUid ? `<button class="kick-btn" onclick="kickPlayer('${escapeHtml(p.id)}')">X</button>` : ''}
-            <img src="${escapeHtml(p.avatar)}" alt="${escapeHtml(p.name)}" />
-            <span>${escapeHtml(p.name)}${p.isBot ? ' 🤖' : ''}</span>
-            ${isHost && !p.isBot && p.id !== myUid ? `<button class="ban-btn" onclick="banPlayer('${escapeHtml(p.id)}')">BAN ID + IP</button>` : ''}
-          </div>
-        `).join('');
+        renderLobbyPlayers(playerList);
 
         hostControls.style.display = isHost ? 'flex' : 'none';
         guestWaiting.style.display = isHost ? 'none' : 'block';
@@ -581,9 +628,10 @@
         activePlayerIds.push(botId);
       }
 
+      const matchId = `match_${Date.now()}`;
       updates['chat'] = null;
       updates['status'] = 'playing';
-      updates['game'] = { activePlayers: activePlayerIds, currentTurn: null, eliminated: null, winner: null };
+      updates['game'] = { matchId, activePlayers: activePlayerIds, currentTurn: null, eliminated: null, winner: null };
       await update(currentLobbyRef, updates);
       if (isHost) runHostGameLoop();
     });
@@ -598,9 +646,15 @@
 
         let active = data.game.activePlayers || [];
         if (active.length <= 1) {
+          const winnerUid = active[0] || null;
+          const matchKey = `${data.game.matchId || 'default'}:${winnerUid}`;
+          if (winnerUid && lastAwardedMatchKey !== matchKey) {
+            lastAwardedMatchKey = matchKey;
+            await incrementPermanentWin(winnerUid);
+          }
           await update(ref(db, `lobbies/${currentLobbyCode}`), {
             status: 'finished',
-            'game/winner': active[0] || null
+            'game/winner': winnerUid
           });
           return;
         }
