@@ -234,6 +234,7 @@
     import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
     const MAX_LOBBY_PLAYERS = 20;
+    const MAX_CHAT_MESSAGES = 80;
     const MONSTER_IMAGE_URL = "https://i.postimg.cc/LXhF1N5W/Stein.png";
     const MONSTER_FALLBACK_SVG =
       "data:image/svg+xml;utf8," +
@@ -435,6 +436,7 @@
 
       currentLobbyCode = code;
       currentLobbyRef = ref(db, 'lobbies/' + code);
+      chatMessages.innerHTML = '';
       menuScreen.classList.remove('active');
       lobbyScreen.classList.add('active');
       roomCodeDisplay.textContent = code;
@@ -490,12 +492,15 @@
 
       unsubChat = onValue(ref(db, `lobbies/${code}/chat`), (snapshot) => {
         const msgs = snapshot.val();
-        if (msgs) {
-          chatMessages.innerHTML = Object.values(msgs)
-            .map(m => `<p><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</p>`)
-            .join('');
-          chatMessages.scrollTop = chatMessages.scrollHeight;
+        if (!msgs) {
+          chatMessages.innerHTML = '';
+          return;
         }
+        const recent = Object.values(msgs).slice(-MAX_CHAT_MESSAGES);
+        chatMessages.innerHTML = recent
+          .map(m => `<p><strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}</p>`)
+          .join('');
+        chatMessages.scrollTop = chatMessages.scrollHeight;
       });
     }
 
@@ -576,6 +581,7 @@
         activePlayerIds.push(botId);
       }
 
+      updates['chat'] = null;
       updates['status'] = 'playing';
       updates['game'] = { activePlayers: activePlayerIds, currentTurn: null, eliminated: null, winner: null };
       await update(currentLobbyRef, updates);
@@ -710,7 +716,7 @@
       cinematicScene.classList.remove('is-taking');
       lastGameSignature = '';
       lastRenderedVictim = null;
-      await update(currentLobbyRef, { status: 'waiting', game: null });
+      await update(currentLobbyRef, { status: 'waiting', game: null, chat: null });
       const snapshot = await get(ref(db, `lobbies/${currentLobbyCode}/players`));
       if (snapshot.exists()) {
         const updates = {};
