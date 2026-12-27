@@ -3,116 +3,267 @@ const crypto = require('crypto');
 const path = require('path');
 
 const app = express();
-app.use(express.json({ limit: '32kb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.json({ limit: '1mb' }));
 
-const IP_SALT = process.env.IP_HASH_SALT || 'roulette2-change-this-salt';
-const ADMIN_BAN_SECRET = process.env.ADMIN_BAN_SECRET || '';
-const DISCORD_WEBHOOK_URL = process.env.DISCORD_WEBHOOK_URL || '';
+const ADMIN_BAN_SECRET = process.env.ADMIN_BAN_SECRET || '676767';
+const IP_HASH_SALT = process.env.IP_HASH_SALT || ADMIN_BAN_SECRET || 'roulette-salt';
+const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
+const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 
-// In-memory fallback (ephemeral on Vercel serverless; swap for Redis/DB for permanent bans)
-const bannedIds = new Set();
-const bannedIpHashes = new Set();
-const idToIpHash = new Map();
-const joinLogs = [];
+// Fallback store if Upstash env vars aren't set yet (resets on cold start)
+const memSessions = new Map(); // playerId -> { playerId, name, ipHash, seenAt }
+const memBanById = new Map();  // playerId -> record
+const memBanByIp = new Map();  // ipHash -> record
+
+async function redisCmd(...args) {
+  if (!REDIS_URL || !REDIS_TOKEN) return null;
+  const res = await fetch(REDIS_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${REDIS_TOKEN}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(args)
+  });
+  if (!res.ok) throw new Error(`Redis error: ${res.status}`);
+  const data = await res.json();
+  return data.result;
+}
+
+async function saveSession(record) {
+  memSessions.set(record.playerId, record);
+  if (REDIS_URL && REDIS_TOKEN) {
+    await redisCmd('HSET', 'rlt:sessions', record.playerId, JSON.stringify(record));
+  }
+}
+
+async function getSession(playerId) {
+  if (REDIS_URL && REDIS_TOKEN) {
+    const raw = await redisCmd('HGET', 'rlt:sessions', playerId);
+    if (raw) return JSON.parse(raw);
+  }
+  return memSessions.get(playerId) || null;
+}
+
+async function saveBan(record) {
+  if (record.playerId) {
+    memBanById.set(record.playerId, record);
+    if (REDIS_URL && REDIS_TOKEN) {
+      await redisCmd('HSET', 'rlt:bans:id', record.playerId, JSON.stringify(record));
+    }
+  }
+  if (record.ipHash) {
+    memBanByIp.set(record.ipHash, record);
+    if (REDIS_URL && REDIS_TOKEN) {
+      await redisCmd('HSET', 'rlt:bans:ip', record.ipHash, JSON.stringify(record));
+    }
+  }
+}
+
+async function findBan({ playerId, ipHash }) {
+  if (ipHash) {
+    if (REDIS_URL && REDIS_TOKEN) {
+      const raw = await redisCmd('HGET', 'rlt:bans:ip', ipHash);
+      if (raw) return JSON.parse(raw);
+    }
+    if (memBanByIp.has(ipHash)) return memBanByIp.get(ipHash);
+  }
+  if (playerId) {
+    if (REDIS_URL && REDIS_TOKEN) {
+      const raw = await redisCmd('HGET', 'rlt:bans:id', playerId);
+      if (raw) return JSON.parse(raw);
+    }
+    if (memBanById.has(playerId)) return memBanById.get(playerId);
+  }
+  return null;
+}
+
+async function listAllBans() {
+  const byId = {};
+  const byIp = {};
+
+  if (REDIS_URL && REDIS_TOKEN) {
+    const [idArr, ipArr] = await Promise.all([
+      redisCmd('HGETALL', 'rlt:bans:id'),
+      redisCmd('HGETALL', 'rlt:bans:ip')
+    ]);
+    for (let i = 0; i < (idArr || []).length; i += 2) {
+      byId[idArr[i]] = JSON.parse(idArr[i + 1]);
+    }
+    for (let i = 0; i < (ipArr || []).length; i += 2) {
+      byIp[ipArr[i]] = JSON.parse(ipArr[i + 1]);
+    }
+  } else {
+    memBanById.forEach((v, k) => { byId[k] = v; });
+    memBanByIp.forEach((v, k) => { byIp[k] = v; });
+  }
+
+  const merged = new Map();
+  Object.entries(byIp).forEach(([ipHash, val]) => {
+    const key = val?.playerId || `ip:${ipHash}`;
+    merged.set(key, {
+      playerId: val?.playerId || '',
+      name: val?.name || 'Unknown',
+      ipHash,
+      reason: val?.reason || '',
+      bannedAt: val?.bannedAt || 0
+    });
+  });
+  Object.entries(byId).forEach(([playerId, val]) => {
+    const prev = merged.get(playerId) || {};
+    merged.set(playerId, {
+      playerId,
+      name: val?.name || prev.name || 'Unknown',
+      ipHash: val?.ipHash || prev.ipHash || '',
+      reason: val?.reason || prev.reason || '',
+      bannedAt: val?.bannedAt || prev.bannedAt || 0
+    });
+  });
+
+  return Array.from(merged.values()).sort((a, b) => (b.bannedAt || 0) - (a.bannedAt || 0));
+}
+
+async function deleteBan({ playerId, ipHash }) {
+  let resolvedIp = ipHash || '';
+  if (playerId && !resolvedIp) {
+    const existing = await findBan({ playerId, ipHash: '' });
+    if (existing?.ipHash) resolvedIp = existing.ipHash;
+  }
+
+  if (playerId) {
+    memBanById.delete(playerId);
+    if (REDIS_URL && REDIS_TOKEN) await redisCmd('HDEL', 'rlt:bans:id', playerId);
+  }
+  if (resolvedIp) {
+    memBanByIp.delete(resolvedIp);
+    if (REDIS_URL && REDIS_TOKEN) await redisCmd('HDEL', 'rlt:bans:ip', resolvedIp);
+  }
+
+  return { playerId: playerId || null, ipHash: resolvedIp || null };
+}
 
 function getClientIp(req) {
   const xff = req.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.length > 0) {
-    return xff.split(',')[0].trim();
-  }
-  return req.socket?.remoteAddress || '0.0.0.0';
+  if (typeof xff === 'string' && xff.length > 0) return xff.split(',')[0].trim();
+  return req.headers['x-real-ip'] || req.socket?.remoteAddress || '0.0.0.0';
 }
 
 function hashIp(ip) {
-  return crypto.createHmac('sha256', IP_SALT).update(String(ip)).digest('hex');
+  return crypto.createHmac('sha256', IP_HASH_SALT).update(String(ip)).digest('hex');
+}
+
+function normalizePlayerId(raw) {
+  const id = String(raw || '').trim().toUpperCase();
+  return /^RLT-[A-Z0-9]{4,16}$/.test(id) ? id : '';
+}
+
+function parseCookies(req) {
+  const header = req.headers.cookie || '';
+  return header.split(';').reduce((acc, part) => {
+    const i = part.indexOf('=');
+    if (i > -1) acc[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    return acc;
+  }, {});
 }
 
 function isAuthorizedAdmin(req) {
-  if (!ADMIN_BAN_SECRET) return false;
-  const token = req.headers['x-admin-secret'];
-  return typeof token === 'string' && token === ADMIN_BAN_SECRET;
+  const provided = String(req.headers['x-admin-secret'] || '').trim();
+  if (!provided || provided.length !== ADMIN_BAN_SECRET.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(ADMIN_BAN_SECRET));
 }
+
+// Site-wide ban enforcement before static files and API routes
+app.use(async (req, res, next) => {
+  try {
+    const ipHash = hashIp(getClientIp(req));
+    const cookies = parseCookies(req);
+    const playerId = normalizePlayerId(req.headers['x-player-id']) || normalizePlayerId(cookies.roulette_player_id);
+
+    const ban = await findBan({ playerId, ipHash });
+    if (ban) {
+      if (req.path.startsWith('/api/')) {
+        return res.status(403).json({ banned: true, reason: ban.reason || 'Banned from site.' });
+      }
+      return res.status(403).type('html').send(`
+        <!DOCTYPE html>
+        <html><body style="background:#050505;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
+          <div style="text-align:center;padding:32px;border:1px solid #ff1a1a;border-radius:16px;background:#111;">
+            <h1 style="color:#ff1a1a;margin:0 0 8px;">BANNED</h1>
+            <p style="margin:0;">You are permanently banned from THE ROULETTE 2.</p>
+          </div>
+        </body></html>
+      `);
+    }
+
+    req.ipHash = ipHash;
+    return next();
+  } catch (err) {
+    console.error('Ban middleware error:', err);
+    return next();
+  }
+});
 
 app.post('/api/session/register', async (req, res) => {
-  const playerId = String(req.body?.playerId || '').trim().slice(0, 32);
-  const name = String(req.body?.name || 'Player').trim().slice(0, 30);
-  const code = String(req.body?.code || '').trim().toUpperCase().slice(0, 6);
-  const role = req.body?.role === 'host' ? 'host' : 'guest';
+  const playerId = normalizePlayerId(req.body?.playerId);
+  const name = String(req.body?.name || '').trim().slice(0, 30) || 'Player';
+  const ipHash = req.ipHash || hashIp(getClientIp(req));
 
-  if (!playerId) {
-    return res.status(400).json({ error: 'Missing playerId' });
+  const ban = await findBan({ playerId, ipHash });
+  if (ban) return res.status(403).json({ banned: true, reason: ban.reason || 'Banned from site.' });
+
+  if (playerId) {
+    await saveSession({ playerId, name, ipHash, seenAt: Date.now() });
+  }
+  return res.json({ ok: true });
+});
+
+app.post('/api/ban', async (req, res) => {
+  if (!isAuthorizedAdmin(req)) return res.status(401).json({ error: 'Unauthorized' });
+
+  const playerId = normalizePlayerId(req.body?.playerId);
+  let ipHash = String(req.body?.ipHash || '').trim();
+  let name = String(req.body?.name || '').trim().slice(0, 30);
+
+  if (playerId) {
+    const sess = await getSession(playerId);
+    if (sess) {
+      if (!ipHash && sess.ipHash) ipHash = sess.ipHash;
+      if (!name && sess.name) name = sess.name;
+    }
   }
 
-  const ip = getClientIp(req);
-  const ipHash = hashIp(ip);
+  if (!playerId && !ipHash) return res.status(400).json({ error: 'Missing playerId or ipHash' });
 
-  if (bannedIds.has(playerId) || bannedIpHashes.has(ipHash)) {
-    return res.status(403).json({
-      banned: true,
-      reason: 'You are banned from this server.'
-    });
-  }
-
-  idToIpHash.set(playerId, ipHash);
-
-  const entry = {
-    playerId,
-    name,
-    code,
-    role,
-    ipHash: ipHash.slice(0, 12),
-    joinedAt: new Date().toISOString()
+  const record = {
+    playerId: playerId || null,
+    name: name || 'Unknown',
+    ipHash: ipHash || null,
+    reason: String(req.body?.reason || 'Permanent site ban').slice(0, 140),
+    bannedAt: Date.now()
   };
-  joinLogs.push(entry);
-  if (joinLogs.length > 500) joinLogs.shift();
 
-  if (DISCORD_WEBHOOK_URL) {
-    fetch(DISCORD_WEBHOOK_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        content: `**${name}** (\`${playerId}\`, ${role}) joined lobby \`${code}\` | ipHash: \`${entry.ipHash}\``
-      })
-    }).catch(() => {});
-  }
-
-  return res.json({ banned: false, playerId, ipHashPrefix: entry.ipHash });
+  await saveBan(record);
+  return res.json({ ok: true, ban: record });
 });
 
-app.post('/api/ban', (req, res) => {
-  if (!isAuthorizedAdmin(req)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-
-  const targetId = String(req.body?.playerId || '').trim();
-  const explicitIpHash = String(req.body?.ipHash || '').trim();
-  const ipHash = explicitIpHash || idToIpHash.get(targetId) || '';
-
-  if (targetId) bannedIds.add(targetId);
-  if (ipHash) bannedIpHashes.add(ipHash);
-
-  return res.json({
-    ok: true,
-    bannedId: targetId || null,
-    bannedIpHash: ipHash || null
-  });
+app.get('/api/bans', async (req, res) => {
+  if (!isAuthorizedAdmin(req)) return res.status(401).json({ error: 'Unauthorized' });
+  const bans = await listAllBans();
+  return res.json({ ok: true, bans });
 });
 
-app.get('/api/logs', (req, res) => {
-  if (!isAuthorizedAdmin(req)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-  return res.json({ logs: joinLogs.slice(-100) });
+app.post('/api/unban', async (req, res) => {
+  if (!isAuthorizedAdmin(req)) return res.status(401).json({ error: 'Unauthorized' });
+
+  const playerId = normalizePlayerId(req.body?.playerId);
+  const ipHash = String(req.body?.ipHash || '').trim();
+  if (!playerId && !ipHash) return res.status(400).json({ error: 'Missing playerId or ipHash' });
+
+  const removed = await deleteBan({ playerId, ipHash });
+  return res.json({ ok: true, ...removed });
 });
 
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
-});
+app.use(express.static(path.join(__dirname, 'public')));
 
-if (require.main === module) {
-  const port = process.env.PORT || 3000;
-  app.listen(port, () => console.log(`THE ROULETTE 2 running on :${port}`));
-}
-
-module.exports = app;
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`Server listening on ${PORT}`));
