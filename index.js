@@ -5,15 +5,14 @@ const path = require('path');
 const app = express();
 app.use(express.json({ limit: '1mb' }));
 
-const ADMIN_BAN_SECRET = process.env.ADMIN_BAN_SECRET || '676767';
-const IP_HASH_SALT = process.env.IP_HASH_SALT || ADMIN_BAN_SECRET || 'roulette-salt';
+const ADMIN_BAN_SECRET = (process.env.ADMIN_BAN_SECRET || '').trim();
+const IP_HASH_SALT = (process.env.IP_HASH_SALT || ADMIN_BAN_SECRET || 'roulette-salt').trim();
 const REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/+$/, '');
 const REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 
-// Fallback store if Upstash env vars aren't set yet (resets on cold start)
-const memSessions = new Map(); // playerId -> { playerId, name, ipHash, seenAt }
-const memBanById = new Map();  // playerId -> record
-const memBanByIp = new Map();  // ipHash -> record
+const memSessions = new Map();
+const memBanById = new Map();
+const memBanByIp = new Map();
 
 async function redisCmd(...args) {
   if (!REDIS_URL || !REDIS_TOKEN) return null;
@@ -167,12 +166,51 @@ function parseCookies(req) {
 }
 
 function isAuthorizedAdmin(req) {
+  if (!ADMIN_BAN_SECRET) return false;
   const provided = String(req.headers['x-admin-secret'] || '').trim();
   if (!provided || provided.length !== ADMIN_BAN_SECRET.length) return false;
   return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(ADMIN_BAN_SECRET));
 }
 
-// Site-wide ban enforcement before static files and API routes
+function renderBannedPage(res) {
+  return res
+    .status(403)
+    .set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate')
+    .type('html')
+    .send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BANNED</title>
+  <style>
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: #050505;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      font-family: 'Bebas Neue', Impact, sans-serif;
+    }
+    .ban-text {
+      color: #ff0000;
+      font-size: clamp(5rem, 22vw, 18rem);
+      letter-spacing: 0.12em;
+      text-shadow: 0 0 40px rgba(255, 0, 0, 0.75);
+      user-select: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="ban-text">BANNED</div>
+</body>
+</html>`);
+}
+
+// Site-wide ban enforcement BEFORE static files and API routes
 app.use(async (req, res, next) => {
   try {
     const ipHash = hashIp(getClientIp(req));
@@ -182,17 +220,12 @@ app.use(async (req, res, next) => {
     const ban = await findBan({ playerId, ipHash });
     if (ban) {
       if (req.path.startsWith('/api/')) {
-        return res.status(403).json({ banned: true, reason: ban.reason || 'Banned from site.' });
+        return res
+          .status(403)
+          .set('Cache-Control', 'no-store')
+          .json({ banned: true, reason: ban.reason || 'BANNED' });
       }
-      return res.status(403).type('html').send(`
-        <!DOCTYPE html>
-        <html><body style="background:#050505;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
-          <div style="text-align:center;padding:32px;border:1px solid #ff1a1a;border-radius:16px;background:#111;">
-            <h1 style="color:#ff1a1a;margin:0 0 8px;">BANNED</h1>
-            <p style="margin:0;">You are permanently banned from THE ROULETTE 2.</p>
-          </div>
-        </body></html>
-      `);
+      return renderBannedPage(res);
     }
 
     req.ipHash = ipHash;
@@ -209,7 +242,12 @@ app.post('/api/session/register', async (req, res) => {
   const ipHash = req.ipHash || hashIp(getClientIp(req));
 
   const ban = await findBan({ playerId, ipHash });
-  if (ban) return res.status(403).json({ banned: true, reason: ban.reason || 'Banned from site.' });
+  if (ban) {
+    return res
+      .status(403)
+      .set('Cache-Control', 'no-store')
+      .json({ banned: true, reason: ban.reason || 'BANNED' });
+  }
 
   if (playerId) {
     await saveSession({ playerId, name, ipHash, seenAt: Date.now() });
