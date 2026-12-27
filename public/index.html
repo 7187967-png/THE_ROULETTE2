@@ -119,58 +119,47 @@
   </audio>
 
   <script>
-    function showPermanentBanScreen() {
-      try { localStorage.setItem('roulette_site_banned', '1'); } catch (e) {}
-      document.open();
-      document.write(`<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BANNED</title>
-  <style>
-    html, body {
-      margin: 0;
-      width: 100%;
-      height: 100%;
-      background: #050505;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-      font-family: 'Bebas Neue', Impact, sans-serif;
-    }
-    .ban-text {
-      color: #ff0000;
-      font-size: clamp(5rem, 22vw, 18rem);
-      letter-spacing: 0.12em;
-      text-shadow: 0 0 40px rgba(255, 0, 0, 0.75);
-      user-select: none;
-    }
-  </style>
-</head>
-<body><div class="ban-text">BANNED</div></body>
-</html>`);
-      document.close();
-    }
+    let banScreenActive = false;
 
-    try {
-      if (localStorage.getItem('roulette_site_banned') === '1') {
-        showPermanentBanScreen();
-      }
-    } catch (e) {}
+    function forceBannedScreen() {
+      if (banScreenActive) return;
+      banScreenActive = true;
+      try {
+        localStorage.setItem('roulette_site_banned', '1');
+        document.cookie = 'roulette_site_banned=1; Path=/; SameSite=Lax; Max-Age=31536000';
+        window.stop();
+      } catch (e) {}
 
-    const usernameInput = document.getElementById('username-input');
-    const avatarPreview = document.getElementById('avatar-preview');
-    const avatarPlaceholder = document.getElementById('avatar-placeholder');
-    const uploadBtn = document.getElementById('upload-btn');
-    const joinBtn = document.getElementById('join-btn');
-    const hostBtn = document.getElementById('host-btn');
-    const myPlayerIdEl = document.getElementById('my-player-id');
-    const copyIdBtn = document.getElementById('copy-id-btn');
-
-    const audioEl = document.getElementById('menu-music');
-    document.addEventListener('click', () => { if (audioEl && audioEl.paused) audioEl.play().catch(() => {}); });
+      document.documentElement.innerHTML = `
+        <head>
+          <meta charset="UTF-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+          <title>BANNED</title>
+          <style>
+            html, body {
+              margin: 0 !important;
+              padding: 0 !important;
+              width: 100vw !important;
+              height: 100vh !important;
+              background: #050505 !important;
+              display: flex !important;
+              align-items: center !important;
+              justify-content: center !important;
+              overflow: hidden !important;
+              font-family: 'Bebas Neue', Impact, sans-serif !important;
+            }
+            .ban-only {
+              color: #ff0000 !important;
+              font-size: clamp(5rem, 22vw, 18rem) !important;
+              letter-spacing: 0.12em !important;
+              text-shadow: 0 0 45px rgba(255, 0, 0, 0.85) !important;
+              user-select: none !important;
+            }
+          </style>
+        </head>
+        <body><div class="ban-only">BANNED</div></body>
+      `;
+    }
 
     function getOrCreatePlayerId() {
       try {
@@ -189,11 +178,43 @@
     }
 
     const MY_PLAYER_ID = getOrCreatePlayerId();
-    myPlayerIdEl.textContent = MY_PLAYER_ID;
     try {
       document.cookie = `roulette_player_id=${encodeURIComponent(MY_PLAYER_ID)}; Path=/; SameSite=Lax; Max-Age=31536000`;
     } catch (e) {}
 
+    (async () => {
+      try {
+        const res = await fetch('/api/ban-status', {
+          cache: 'no-store',
+          headers: { 'x-player-id': MY_PLAYER_ID }
+        });
+        if (res.status === 403) {
+          forceBannedScreen();
+          return;
+        }
+        if (res.ok) {
+          localStorage.removeItem('roulette_site_banned');
+        }
+      } catch (e) {
+        if (localStorage.getItem('roulette_site_banned') === '1') {
+          forceBannedScreen();
+        }
+      }
+    })();
+
+    const usernameInput = document.getElementById('username-input');
+    const avatarPreview = document.getElementById('avatar-preview');
+    const avatarPlaceholder = document.getElementById('avatar-placeholder');
+    const uploadBtn = document.getElementById('upload-btn');
+    const joinBtn = document.getElementById('join-btn');
+    const hostBtn = document.getElementById('host-btn');
+    const myPlayerIdEl = document.getElementById('my-player-id');
+    const copyIdBtn = document.getElementById('copy-id-btn');
+
+    const audioEl = document.getElementById('menu-music');
+    document.addEventListener('click', () => { if (audioEl && audioEl.paused) audioEl.play().catch(() => {}); });
+
+    myPlayerIdEl.textContent = MY_PLAYER_ID;
     copyIdBtn.addEventListener('click', () => {
       navigator.clipboard?.writeText(MY_PLAYER_ID).catch(() => {});
       copyIdBtn.textContent = 'Copied';
@@ -352,6 +373,7 @@
     let isSendingChat = false;
     let adminSecret = '';
     let unsubLobby = null;
+    let unsubLobbyBan = null;
     let unsubChat = null;
     let unsubWins = null;
     let hostTimers = [];
@@ -403,6 +425,7 @@
             <img src="${escapeHtml(p.avatar)}" alt="${escapeHtml(p.name)}" />
             <span class="player-name">${escapeHtml(p.name)}</span>
             <span class="win-badge">${winLabel}</span>
+            ${p.playerId ? `<span class="player-id-sub">${escapeHtml(p.playerId)}</span>` : ''}
             ${isHost && !p.isBot && p.id !== myUid ? `<div class="player-actions"><button class="ban-btn" onclick="banPlayer('${escapeHtml(p.id)}')">BAN ID + IP</button></div>` : ''}
           </div>
         `;
@@ -416,7 +439,7 @@
         body: JSON.stringify({ playerId: MY_PLAYER_ID, name: usernameInput.value.trim(), code, role })
       });
       if (res.status === 403) {
-        showPermanentBanScreen();
+        forceBannedScreen();
         return false;
       }
       try { localStorage.removeItem('roulette_site_banned'); } catch (e) {}
@@ -452,6 +475,7 @@
 
     function enterLobby(code) {
       if (unsubLobby) unsubLobby();
+      if (unsubLobbyBan) unsubLobbyBan();
       if (unsubChat) unsubChat();
       if (unsubWins) unsubWins();
 
@@ -462,6 +486,13 @@
       lobbyScreen.classList.add('active');
       roomCodeDisplay.textContent = code;
       onDisconnect(ref(db, `lobbies/${code}/players/${myUid}`)).remove();
+
+      unsubLobbyBan = onValue(ref(db, `lobbies/${code}/bannedPlayers/${myUid}`), (snap) => {
+        if (snap.exists() && snap.val() === true) {
+          clearHostTimers();
+          forceBannedScreen();
+        }
+      });
 
       let latestPlayerList = [];
 
@@ -549,6 +580,7 @@
         body: JSON.stringify({ playerId: targetPlayerId, name: targetName })
       });
       if (!res.ok) return alert('Ban failed (check ADMIN_BAN_SECRET).');
+      await update(ref(db, `lobbies/${currentLobbyCode}/bannedPlayers`), { [playerId]: true });
       await remove(ref(db, `lobbies/${currentLobbyCode}/players/${playerId}`));
       alert('Banned from site (ID + IP hash).');
       if (localStorage.getItem(OWNER_FLAG_KEY) === '1') loadBanPanel(false, true);
