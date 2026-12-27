@@ -2,13 +2,8 @@
   --primary: #ff1a1a;
   --primary-glow: rgba(255, 26, 26, 0.6);
   --bg-dark: #050505;
-  --glass-bg: rgba(15, 15, 20, 0.75);
-}
-
-@property --idle-spin {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
+  --glass-bg: rgba(15, 15, 20, 0.78);
+  --spin-deg: 0deg;
 }
 
 * {
@@ -39,19 +34,18 @@ body {
   display: flex;
 }
 
-/* Panels */
 .glass-panel {
   background: var(--glass-bg);
   backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 20px;
   box-shadow: 0 30px 60px rgba(0, 0, 0, 0.9);
 }
 
 .menu-container {
   width: 100%;
-  max-width: 450px;
-  padding: 50px 40px;
+  max-width: 460px;
+  padding: 42px 36px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -61,31 +55,62 @@ body {
 
 .game-title {
   font-family: 'Bebas Neue', sans-serif;
-  font-size: 5.5em;
+  font-size: 5.2em;
   line-height: 0.85;
   text-align: center;
-  margin-bottom: 40px;
+  margin-bottom: 24px;
   text-shadow: 0 0 20px var(--primary);
 }
 
 .game-title span {
   color: var(--primary);
-  font-size: 1.3em;
+  font-size: 1.25em;
   display: block;
+}
+
+.player-id-card {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(245, 197, 66, 0.35);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.85em;
+}
+
+.player-id-card code {
+  color: #f5c542;
+  font-weight: 700;
+  font-size: 1.05em;
+}
+
+.mini-btn {
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 0.78em;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .avatar-section {
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-bottom: 30px;
+  margin-bottom: 22px;
 }
 
 .avatar-upload-label {
-  width: 140px;
-  height: 140px;
+  width: 132px;
+  height: 132px;
   border-radius: 50%;
-  border: 3px dashed rgba(255, 255, 255, 0.2);
+  border: 3px dashed rgba(255, 255, 255, 0.25);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -97,7 +122,7 @@ body {
 
 @keyframes float {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-10px); }
+  50% { transform: translateY(-8px); }
 }
 
 .avatar-upload-label:hover {
@@ -123,9 +148,9 @@ body {
 .divider {
   width: 100%;
   text-align: center;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   line-height: 0.1em;
-  margin: 30px 0;
+  margin: 22px 0;
 }
 
 .divider span {
@@ -139,23 +164,23 @@ body {
 .name-input,
 .code-input {
   width: 100%;
-  padding: 18px;
+  padding: 16px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(0, 0, 0, 0.55);
   color: #fff;
   outline: none;
-  transition: 0.3s;
+  transition: 0.25s;
 }
 
 .name-input {
-  font-size: 1.1em;
+  font-size: 1.05em;
   text-align: center;
-  margin-bottom: 15px;
+  margin-bottom: 12px;
 }
 
 .code-input {
-  font-size: 1.8em;
+  font-size: 1.75em;
   font-family: monospace;
   text-align: center;
   letter-spacing: 8px;
@@ -170,15 +195,15 @@ body {
 
 .btn {
   width: 100%;
-  padding: 18px;
+  padding: 16px;
   border-radius: 12px;
   border: none;
-  font-size: 1.1em;
+  font-size: 1.05em;
   font-weight: 800;
   cursor: pointer;
   text-transform: uppercase;
-  transition: 0.3s;
-  letter-spacing: 1.5px;
+  transition: 0.25s;
+  letter-spacing: 1.3px;
 }
 
 .btn:disabled {
@@ -187,32 +212,32 @@ body {
 }
 
 .btn-upload {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.12);
   color: #fff;
-  margin-top: 15px;
+  margin-top: 12px;
   width: auto;
-  padding: 10px 25px;
-  font-size: 0.85em;
+  padding: 9px 22px;
+  font-size: 0.82em;
   border-radius: 30px;
 }
 
 .btn-join {
   background: var(--primary);
   color: #000;
-  margin-top: 15px;
+  margin-top: 12px;
   box-shadow: 0 0 20px var(--primary-glow);
 }
 
 .btn-join:hover:not(:disabled) {
-  transform: translateY(-3px);
+  transform: translateY(-2px);
   box-shadow: 0 10px 30px var(--primary-glow);
 }
 
 .btn-host {
   background: transparent;
   color: #fff;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  margin-top: 15px;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  margin-top: 12px;
 }
 
 .btn-host:hover:not(:disabled) {
@@ -231,7 +256,7 @@ body {
 .lobby-container {
   padding: 40px;
   width: 90%;
-  max-width: 850px;
+  max-width: 880px;
   text-align: center;
   border-top: 4px solid var(--primary);
   margin: 20px 0;
@@ -263,50 +288,60 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 20px;
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 18px 14px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 16px;
-  width: 120px;
+  width: 150px;
 }
 
 #lobby-player-list img {
-  width: 80px;
-  height: 80px;
+  width: 78px;
+  height: 78px;
   border-radius: 50%;
   object-fit: cover;
   border: 3px solid #333;
   margin-bottom: 10px;
 }
 
+.player-id-sub {
+  margin-top: 4px;
+  font-family: monospace;
+  font-size: 0.72em;
+  color: #f5c542;
+}
+
 .kick-btn {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 8px;
+  right: 8px;
   background: #ff1a1a;
   color: #fff;
   border: none;
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: bold;
   cursor: pointer;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  transition: 0.2s;
 }
 
-.kick-btn:hover {
-  background: #ff4d4d;
-  transform: scale(1.1);
+.ban-btn {
+  margin-top: 8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 26, 26, 0.6);
+  background: rgba(255, 26, 26, 0.18);
+  color: #ff9a9a;
+  font-size: 0.72em;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .host-controls {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
 }
 
 .bot-input-group {
@@ -330,9 +365,7 @@ body {
   font-size: 1.2em;
 }
 
-/* =========================================
-   THE CAROUSEL SCENE (Fixed height)
-   ========================================= */
+/* Carousel Scene */
 #game-screen {
   height: 100vh;
   min-height: 100vh;
@@ -344,17 +377,19 @@ body {
 
 #turn-indicator {
   position: absolute;
-  top: 40px;
+  top: 32px;
+  left: 50%;
+  transform: translateX(-50%);
   font-family: 'Bebas Neue';
-  font-size: 3.5em;
+  font-size: 3.3em;
   text-shadow: 0 0 20px var(--primary);
-  z-index: 100;
+  z-index: 120;
   letter-spacing: 3px;
-  background: rgba(0, 0, 0, 0.6);
-  padding: 10px 40px;
+  background: rgba(0, 0, 0, 0.75);
+  padding: 8px 36px;
   border-radius: 30px;
   border: 1px solid var(--primary-glow);
-  transition: 0.3s;
+  white-space: nowrap;
 }
 
 #cinematic-scene {
@@ -366,22 +401,19 @@ body {
 
 #void-background {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   background: radial-gradient(circle at 50% 30%, #1a0000 0%, #000 70%);
   z-index: 1;
 }
 
-/* Brown circle table enclosing all icons */
 #foreground-table {
   position: absolute;
   top: 90vh;
   left: 50%;
   width: 1040px;
   height: 1040px;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) rotate(var(--spin-deg));
+  transition: transform 5s cubic-bezier(0.2, 0.8, 0.2, 1);
   background: radial-gradient(
     circle,
     #4a2610 0%,
@@ -399,45 +431,18 @@ body {
   pointer-events: none;
 }
 
-/* Inner brown/roulette rings around the icons */
+#foreground-table.instant {
+  transition: none;
+}
+
 #foreground-table::before {
   content: '';
   position: absolute;
   inset: 36px;
   border-radius: 50%;
   border: 4px dashed rgba(245, 197, 66, 0.35);
-  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.7);
-  animation: tableRingSpin 40s linear infinite;
 }
 
-#foreground-table::after {
-  content: '';
-  position: absolute;
-  inset: 90px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.08);
-  background: conic-gradient(
-    from 0deg,
-    transparent 0deg,
-    rgba(255, 200, 120, 0.12) 45deg,
-    transparent 90deg,
-    rgba(255, 200, 120, 0.08) 180deg,
-    transparent 270deg
-  );
-  animation: tableSheenSpin 18s linear infinite;
-}
-
-@keyframes tableRingSpin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes tableSheenSpin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(-360deg); }
-}
-
-/* Carousel center & orbit spin */
 #carousel {
   position: absolute;
   top: 90vh;
@@ -445,13 +450,12 @@ body {
   width: 0;
   height: 0;
   z-index: 5;
-  transform-origin: 0 0;
-  animation: idleOrbit 26s linear infinite;
+  transform: rotate(var(--spin-deg));
+  transition: transform 5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-@keyframes idleOrbit {
-  from { --idle-spin: 0; }
-  to { --idle-spin: 360; }
+#carousel.instant {
+  transition: none;
 }
 
 #avatar-ring {
@@ -460,37 +464,37 @@ body {
   height: 0;
 }
 
-/* LAYER 1: Position on the circle (orbits around table) */
 .avatar-node {
   position: absolute;
   top: 0;
   left: 0;
-  transform-origin: 0 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   transform:
-    rotate(calc((var(--angle, 0) + var(--idle-spin, 0)) * 1deg))
+    rotate(calc(var(--angle, 0) * 1deg))
     translateY(-450px)
     translate(-50%, -50%);
 }
 
-/* LAYER 2: Counter-rotates by exact same angle so icons stay perfectly straight */
+/* Always straight: counter-rotates both orbit angle and current table spin */
 .card-rotate {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  transform-origin: center center;
-  transform: rotate(calc((var(--angle, 0) + var(--idle-spin, 0)) * -1deg));
+  transform: rotate(calc((var(--angle, 0) * -1deg) - var(--spin-deg)));
+  transition: transform 5s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* LAYER 3: Handles the pulling animation without messing up rotation */
+#carousel.instant .card-rotate {
+  transition: none;
+}
+
 .card-anim {
   display: flex;
   flex-direction: column;
   align-items: center;
-  position: relative;
 }
 
 .avatar-image {
@@ -504,13 +508,13 @@ body {
 }
 
 .card-anim span {
-  font-size: 1.1em;
+  font-size: 1.05em;
   font-weight: 800;
   margin-top: 10px;
-  background: rgba(0, 0, 0, 0.9);
+  background: rgba(0, 0, 0, 0.92);
   padding: 5px 15px;
   border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   white-space: nowrap;
 }
 
@@ -520,56 +524,85 @@ body {
 }
 
 .avatar-node.eliminated {
-  opacity: 0.1;
+  opacity: 0.14;
   filter: grayscale(1);
 }
 
-/* =========================================
-   THE MONSTER (Full Image, No Rotation)
-   ========================================= */
+.avatar-node.being-taken {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Taken player rendered ABOVE the brown table, always straight */
+#taken-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+
+#taken-stage.active {
+  display: flex;
+}
+
+.taken-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: rotate(0deg);
+  animation: takenLiftAndDrag 5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.taken-card .avatar-image {
+  width: 132px;
+  height: 132px;
+  border-color: #ff1a1a;
+  box-shadow: 0 0 45px rgba(255, 26, 26, 0.85);
+}
+
+.taken-card span {
+  font-size: 1.2em;
+  font-weight: 800;
+  margin-top: 12px;
+  background: rgba(0, 0, 0, 0.95);
+  padding: 6px 18px;
+  border-radius: 20px;
+  border: 1px solid #ff1a1a;
+  white-space: nowrap;
+}
+
 .monster {
   position: absolute;
   top: 50%;
-  left: 120px;
+  left: -175px;
   width: 180px;
   height: auto;
-  transform: translateY(-50%) scale(0);
-  opacity: 0;
-  border-radius: 0 !important;
-  border: none !important;
-  box-shadow: none !important;
-  filter: drop-shadow(0 0 20px red) brightness(0.8);
-  pointer-events: none;
-  z-index: 2;
+  filter: drop-shadow(0 0 22px red);
+  animation: monsterGrab 5s ease-in-out forwards;
 }
 
-.avatar-node.being-taken .monster {
-  animation: sneakAndGrab 5s forwards;
+@keyframes takenLiftAndDrag {
+  0% { opacity: 0; transform: translateY(130px) scale(0.85); }
+  18% { opacity: 1; transform: translateY(-30px) scale(1.08); }
+  45% { opacity: 1; transform: translateY(-30px) scale(1.08); }
+  100% { opacity: 0; transform: translate(260px, -110px) scale(0.25); filter: blur(8px); }
 }
 
-.avatar-node.being-taken .card-anim {
-  animation: draggedIntoDarkness 5s forwards;
-}
-
-@keyframes sneakAndGrab {
-  0% { opacity: 0; transform: translateY(-50%) translateX(100px) scale(0.5); }
-  20% { opacity: 1; transform: translateY(-50%) translateX(0) scale(1); }
-  40% { transform: translateY(-50%) translateX(0) scale(1.1); }
-  100% { opacity: 0; transform: translateY(-50%) translateX(300px) scale(0.1); }
-}
-
-@keyframes draggedIntoDarkness {
-  0%, 30% { opacity: 1; translate: 0 0; scale: 1; }
-  100% { opacity: 0; translate: 250px 0; scale: 0.2; filter: blur(10px); }
+@keyframes monsterGrab {
+  0% { opacity: 0; transform: translate(-40px, -50%) scale(0.6); }
+  20% { opacity: 1; transform: translate(0, -50%) scale(1); }
+  45% { transform: translate(20px, -50%) scale(1.1); }
+  100% { opacity: 0; transform: translate(240px, -90px) scale(0.2); }
 }
 
 /* Overlays & Chat */
 .overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   background: rgba(0, 0, 0, 0.95);
   display: flex;
   flex-direction: column;
@@ -591,7 +624,7 @@ body {
   right: 30px;
   width: 380px;
   padding: 20px;
-  z-index: 100;
+  z-index: 120;
 }
 
 #chat-messages {
@@ -600,7 +633,7 @@ body {
   padding: 15px;
   margin-bottom: 15px;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(0, 0, 0, 0.45);
 }
 
 .chat-input-row {
@@ -613,7 +646,7 @@ body {
   padding: 12px;
   border-radius: 8px;
   border: none;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(0, 0, 0, 0.65);
   color: #fff;
 }
 
@@ -626,14 +659,10 @@ body {
   cursor: pointer;
 }
 
-/* Cropper Modal */
 #cropper-modal {
   display: none;
   position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
   background: rgba(0, 0, 0, 0.95);
   z-index: 1000;
   flex-direction: column;
